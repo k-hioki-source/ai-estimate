@@ -597,6 +597,9 @@ workType は realistic_illustration を優先する。
 standard_trace は使用しない。
 
 style が color の場合：
+完成指定を優先する。「写実的ほどでなくて良い」などの指示や、影・ハイライトを境界のある色面で塗り分ける仕上げは、写真や曲面の複雑さに関わらずカラーとする。
+単体の製品等を参考資料から作図する場合、通常の外観図でこの色面仕上げが必要なら workType は technical_drawing、colorFinish は surface_shading とする。単純なベタ塗りは flat、写実的な質感・反射の再現を要求された場合は realistic とする。判断できなければ null。
+coloringComplexity は完成図に必要な色面の数・境界の細かさだけに基づいて評価する。形状・パース・部品の描き起こしは線画工程で評価する。ベタ塗りは線画＋1時間程度。色面仕上げは少量の面が40未満、標準的な影・ハイライトが40〜64、色面が多い場合が65〜84、非常に細かな塗り分けが85以上を目安に別途見積もる。
 単純な色分けであれば standard_trace または technical_drawing。
 面が複雑な場合はtechnical_drawingを検討する。
 写真・図面から新規作図する構造説明用のカラー立体カット図（部品の色分けと簡潔な陰影）は technical_drawing とする。
@@ -676,6 +679,7 @@ JSONのみで出力してください。
   "isIndustrialProduct": boolean,
   "realLineHours": number | null,
   "realColorHours": number | null,
+  "colorFinish": "flat" | "surface_shading" | "realistic" | null,
   "coloringComplexity": number | null,
   "estimatedHoursMin": number,
   "estimatedHours": number,
@@ -746,6 +750,7 @@ summaryは日本語で簡潔に書いてください。
     structureComplexity: clampNumber(parsed.structureComplexity, 50, 0, 100),
     realLineHours: typeof parsed.realLineHours === 'number' && Number.isFinite(parsed.realLineHours) && parsed.realLineHours > 0 ? parsed.realLineHours : undefined,
     realColorHours: typeof parsed.realColorHours === 'number' && Number.isFinite(parsed.realColorHours) && parsed.realColorHours > 0 ? parsed.realColorHours : undefined,
+    colorFinish: parsed.colorFinish === 'surface_shading' ? 'surface_shading' as const : undefined,
     coloringComplexity: typeof parsed.coloringComplexity === 'number' && Number.isFinite(parsed.coloringComplexity) && parsed.coloringComplexity >= 0 && parsed.coloringComplexity <= 100 ? parsed.coloringComplexity : undefined,
     estimatedHoursMin: Number(parsed.estimatedHoursMin || 0),
 estimatedHours: Number(parsed.estimatedHours || 0),

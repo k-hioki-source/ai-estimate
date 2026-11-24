@@ -36,4 +36,58 @@ assert.match(cutaway.sent.aiReason, /作図6時間.*2時間/);
 const realisticCutaway = await run(cutawayNotes + ' 写実的な質感で描写。', 1, false, cutawayOptions);
 assert.notEqual(realisticCutaway.estimateEngines.master.categoryKey, 'color_explanatory_cutaway');
 n+=8;
+const colorFields = {sourceType:'reference_drawing', usage:'sales', style:'color'};
+const colorAi = {
+  ...cutawayOptions.ai,
+  hasLeaderLines:false, structureComplexity:74,
+  summary:'複雑な曲面や部品の重なりがあり、影とハイライトの塗り分けを含むリアル表現。',
+};
+const uploadFields = {...colorFields, sampleImagePath:null,
+  image:{size:3, type:'image/png', arrayBuffer:async()=>Buffer.from('png')}};
+const reconstructScope = {material:'photo', workflow:'reconstruct', precision:false,
+  retainedDetails:['overlaps', 'small_features'], unclearRequiredDetails:false};
+const vehicleNotes = '写真からオリジナルの車のイラストを作図してカラー着色。写実的ほどでなくて良い。影とハイライトの塗り分けくらい。';
+for (const [coloringComplexity, hours] of [[undefined, 7], [65, 7.5]]) {
+  const vehicle = await run(vehicleNotes, 1, false, {fields:uploadFields, ai:{
+    ...colorAi, coloringComplexity, visibleComponentCount:1, repeatedDetailCount:10,
+    lineArtScope:reconstructScope
+  }});
+  assert.equal(vehicle.sent.workType, 'technical_drawing');
+  assert.equal(vehicle.estimate.estimatedHours, hours);
+  assert.equal(vehicle.estimate.total, hours * 3000);
+  assert.match(vehicle.sent.aiReason, /作図4時間.*カラー着色3(?:\.5)?時間/);
+}
+const complexColor = await run('参考資料から新規作図する包装機のカラーイラスト。', 1, false, {
+  fields:colorFields, ai:{...colorAi, workType:'technical_drawing', colorFinish:'surface_shading',
+    coloringComplexity:90, partDensity:85, lineDifficulty:85, estimatedHours:9}
+});
+assert.equal(complexColor.estimate.estimatedHours, 9);
+assert.match(complexColor.sent.aiReason, /作図5時間.*カラー着色4時間/);
+const real = await run('写真からオリジナルの製品を作図し、写実的な質感で描写。', 1, false, {
+  fields:{...colorFields, style:'real'}, ai:colorAi
+});
+assert.equal(real.sent.workType, 'realistic_illustration');
+assert.ok(real.estimate.estimatedHours >= 20);
+const flat = await run('写真を参考に単純な色分けで新規作図。', 1, false, {
+  fields:uploadFields,
+  ai:{...colorAi, workType:'technical_drawing', coloringComplexity:20, visibleComponentCount:1,
+    repeatedDetailCount:0, lineArtScope:{material:'photo', workflow:'reconstruct', precision:false,
+      retainedDetails:[], unclearRequiredDetails:false}}
+});
+assert.equal(flat.estimate.estimatedHours, 5);
+assert.match(flat.sent.aiReason, /線画4時間.*彩色1時間/);
+const structuralColorAi = {...colorAi, colorFinish:'surface_shading'};
+const exploded = await run('製品の分解図をカラーで制作。影とハイライトを色面で表現。', 1, false, {
+  fields:colorFields, ai:{...structuralColorAi, isExplodedView:true}
+});
+assert.equal(exploded.estimateEngines.master.categoryKey, 'exploded_complex');
+const concept = await run('設備構成の概念図をカラーで制作。', 1, false, {
+  fields:colorFields, ai:{...structuralColorAi, workType:'concept_diagram'}
+});
+assert.equal(concept.estimateEngines.master.categoryKey, 'equipment_concept');
+const realWithColorSelected = await run('写真から新規作図し、金属光沢を忠実に再現。', 1, false, {
+  fields:colorFields, ai:structuralColorAi
+});
+assert.equal(realWithColorSelected.sent.workType, 'realistic_illustration');
+n+=17;
 console.log(n+' actual API scope checks passed (AI/email mocked; no network).')})().catch(e=>{console.error(e);process.exitCode=1});

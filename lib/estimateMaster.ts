@@ -11,6 +11,8 @@ export type MasterEstimateInput = {
   workType?: string;
   difficultyScore?: number;
   coloringComplexity?: number;
+  colorFinish?: 'surface_shading';
+  hasCombinedComposition?: boolean;
   partDensity?: number;
   visibleComponentCount?: number;
   repeatedDetailCount?: number;
@@ -196,6 +198,37 @@ function chooseCategory(input: MasterEstimateInput, userText: string, aiText: st
     return { key: 'new_state', label: '写真にない状態を作図', baseHours: 8, reason: 'ユーザー指示に写真にない状態・別アングル等が明示されたため' };
   }
 
+  // Preserve structural and composition categories before calibrating exterior color work.
+  const surfaceShadingRequested =
+    /(?:影|陰影).{0,18}ハイライト.{0,18}(?:塗り分け|色面|色分け)|(?:影|陰影|ハイライト)を面で/.test(userText);
+  const realisticFinishDeclined =
+    /(?:写実|リアル)(?:的)?(?:な表現)?(?:ほど)?(?:までは?|でなくて|でなくても|でなく|ではなく|は不要|不要|なし|は必要ない)/.test(userText);
+  const realisticFinishRequested = /(?:写実的|フォトリアル|写真のような)(?:な)?(?:質感|表現|仕上げ|に描)|(?:質感|金属光沢|映り込み|反射)を(?:忠実に)?再現/.test(userText);
+  if (sourceType === 'reference_drawing' && style === 'color' && !input.hasCombinedComposition &&
+      (realisticFinishDeclined || !realisticFinishRequested) &&
+      ['realistic_illustration', 'technical_drawing', 'standard_trace', 'simple_trace'].includes(workType) &&
+      !input.hasLeaderLines && !input.hasPartNumbers && !hasExplicitCutaway(userText) && !aiPositiveCutaway(aiText) &&
+      input.lineArtScope?.workflow !== 'arrange_exploded' &&
+      (surfaceShadingRequested || input.colorFinish === 'surface_shading' || realisticFinishDeclined)) {
+    const shapeScores = [input.partDensity, input.lineDifficulty, input.structureComplexity];
+    const denseShape = shapeScores.filter(score => (score ?? 0) >= 80).length >= 2;
+    const reconstruct = input.lineArtScope?.workflow === 'reconstruct' ||
+      /オリジナル|新規作図|描き起こし/.test(userText);
+    const lineHours = reconstruct
+      ? (denseShape ? 5 : 4) + (input.lineArtScope?.unclearRequiredDetails ? 0.5 : 0)
+      : calibratedSingle?.hours ?? lineArt?.hours ?? (denseShape ? 5 : 2.5);
+    const shading = surfaceShadingRequested || input.colorFinish === 'surface_shading';
+    const complexity = input.coloringComplexity;
+    const colorHours = !shading ? 1 : complexity === undefined ? 3 :
+      complexity >= 85 ? 4 : complexity >= 65 ? 3.5 : complexity >= 40 ? 3 : 2;
+    return {
+      key: 'color_surface_shading',
+      label: 'カラーイラスト・工程別',
+      baseHours: lineHours + colorHours,
+      reason: `作図${lineHours}時間＋カラー着色${colorHours}時間`,
+    };
+  }
+
   if (calibratedSingle && (style === 'line' || style === 'color' || style === 'real') &&
       (workType !== 'technical_drawing' || input.lineArtScope?.workflow !== 'trace') && !hasExplicitCutaway(userText) &&
       input.lineArtScope?.workflow !== 'arrange_exploded') {
@@ -328,7 +361,7 @@ export function calculateMasterEstimate(input: MasterEstimateInput) {
   const categoryIncludesStructure = ['structure', 'vehicle_structure', '3dcg_structure', 'new_state', 'color_explanatory_cutaway'].includes(category.key);
   const categoryIncludesComplexity = [
     'photo_complex', 'exploded_complex', 'manual_dense', 'manual_shape_complex', '3dcg_modeling',
-    'photo_component_detail', 'line_art_calibrated', 'line_art_exploded', 'color_complex', 'real_photo_complex', 'real_photo_standard', 'real_product_photo', 'color_explanatory_cutaway'
+    'photo_component_detail', 'color_surface_shading', 'line_art_calibrated', 'line_art_exploded', 'color_complex', 'real_photo_complex', 'real_photo_standard', 'real_product_photo', 'color_explanatory_cutaway'
   ].includes(category.key);
 
   add('person', '人物追加（1名）', 1,
@@ -336,7 +369,7 @@ export function calculateMasterEstimate(input: MasterEstimateInput) {
 
   add('new_drawing', '構造整理・新規作図', 0.5,
     !categoryIncludesStructure &&
-    !['line_art_calibrated', 'line_art_exploded', 'real_product_photo', 'color', 'color_complex', 'real', 'real_photo_simple', 'real_photo_standard', 'real_photo_complex'].includes(category.key) &&
+    !['color_surface_shading', 'line_art_calibrated', 'line_art_exploded', 'real_product_photo', 'color', 'color_complex', 'real', 'real_photo_simple', 'real_photo_standard', 'real_photo_complex'].includes(category.key) &&
     includesAny(userText, ['構造整理', '新規作図', '簡略化']));
 
   add('two_panels', '2コマ化', 1, includesAny(scopeText, ['2コマ', '2 コマ', '二コマ']));

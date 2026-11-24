@@ -896,6 +896,8 @@ const masterEstimate = calculateMasterEstimate({
   notes: input.notes,
   workType,
   coloringComplexity: rawAnalysis.coloringComplexity,
+  colorFinish: rawAnalysis.colorFinish,
+  hasCombinedComposition: combinedScope || isMultiVehicleIllustration,
   lineArtScope,
   difficultyScore: analysis.difficultyScore,
   partDensity: analysis.partDensity,
@@ -909,6 +911,24 @@ const masterEstimate = calculateMasterEstimate({
   visibleComponentCount: file && file.size > 0 ? rawAnalysis.visibleComponentCount : undefined,
   repeatedDetailCount: file && file.size > 0 ? rawAnalysis.repeatedDetailCount : undefined,
 });
+
+const exteriorColor = masterEstimate.categoryKey === 'color_surface_shading';
+if (exteriorColor) {
+  workType = 'technical_drawing';
+  estimate.hours = masterEstimate.baseHours;
+  estimate.unitPrice = Math.round(estimate.hours * estimate.hourlyRate / 100) * 100;
+  estimate.totalPrice = estimate.unitPrice * input.quantity;
+
+  // Re-evaluate AI hours inferred under a different finish or unsupported by the scoped workload.
+  const baseHours = masterEstimate.baseHours;
+  if (rawAnalysis.workType === 'realistic_illustration' ||
+      Math.abs(rawAnalysis.estimatedHours - baseHours) > 1) {
+    analysis.estimatedHours = baseHours;
+    analysis.estimatedHoursMin = Math.max(0.5, baseHours - 0.5);
+    analysis.estimatedHoursMax = baseHours + 0.5;
+  }
+  analysis.summary = `カラーイラストとして、${masterEstimate.reason}を基準に算出しました。`;
+}
 
 const scopedLineArt = masterEstimate.categoryKey === 'line_art_calibrated' ||
   masterEstimate.categoryKey === 'line_art_exploded';
