@@ -198,14 +198,20 @@ export default function AdminPage(){
     .adminFilterButton.isZero:not(.isActive){opacity:.42}
     .mobileControls,.mobileProjectList{display:none}
     .adminTableWrap{overflow-x:auto;margin-top:20px}
-    .adminTable{width:100%;border-collapse:collapse;min-width:1050px}
+    .adminTable{width:100%;border-collapse:collapse;table-layout:fixed;min-width:1330px}
+    .adminTable th,.adminTable td{box-sizing:border-box;vertical-align:top}
+    .adminTable th{white-space:nowrap}
     .adminTable th:nth-child(1){width:175px}
-    .adminTable th:nth-child(2){width:190px}
-    .adminTable th:nth-child(3){min-width:260px}
-    .adminTable th:nth-child(4){width:145px}
-    .adminTable th:nth-child(5){width:115px}
+    .adminTable th:nth-child(2){width:210px}
+    .adminTable th:nth-child(3){width:260px}
+    .adminTable th:nth-child(4){width:190px}
+    .adminTable th:nth-child(5){width:90px}
     .adminTable th:nth-child(6){width:110px}
-    .adminTable th:nth-child(7){width:110px}
+    .adminTable th:nth-child(7),.adminTable th:nth-child(8){width:105px}
+    .adminTable th:nth-child(9){width:85px}
+    .adminTable td:nth-child(1),.adminTable td:nth-child(2),.adminTable td:nth-child(3){white-space:normal;word-break:normal;overflow-wrap:anywhere;line-height:1.6}
+    .adminTable td:nth-child(2){font-weight:700}
+    .adminTable td:nth-child(n+5){white-space:nowrap}
     .statusBadge{display:inline-block;padding:5px 9px;border-radius:999px;background:#eefbf3;color:#16733b;font-size:12px;font-weight:800;white-space:nowrap}
     .statusBadge.needsAction{background:#fff7ed;color:#c2410c}
     .statusBadge.approvedWaiting{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
