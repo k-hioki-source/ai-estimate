@@ -1,3 +1,5 @@
+import {throttle} from '../../../../lib/consultation-public';
+import {consultationWindows,publicBookingEnabled} from '../../../../lib/consultation-availability';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient, decryptToken } from '../../../../lib/google-calendar-auth';
 import { isJapaneseNationalHoliday } from '../../../../lib/jp-holidays';
@@ -27,11 +29,11 @@ function json(body: unknown, status = 200) {
 export async function GET(request: NextRequest) {
   try {
     const match = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '');
-    if (!match) return json({ error: 'ログインが必要です' }, 401);
+    if (!match && !publicBookingEnabled) return json({ error: 'ログインが必要です' }, 401);
     const db = adminClient();
-    const { data: { user }, error: authError } = await db.auth.getUser(match[1]);
-    if (authError || !user) return json({ error: 'ログインが必要です' }, 401);
+    if(match){const {data:{user},error:authError}=await db.auth.getUser(match[1]);if(authError||!user)return json({error:'ログインが必要です'},401);}
 
+    if(!match&&publicBookingEnabled)await throttle(request);
     const date = request.nextUrl.searchParams.get('date') ?? '';
     const duration = Number(request.nextUrl.searchParams.get('duration') ?? '30');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || ![30, 60].includes(duration)) {
@@ -45,7 +47,8 @@ export async function GET(request: NextRequest) {
     }
     if (date < tokyoDate() || date > tokyoDate(60)) return json({ error: '予約可能期間は本日から60日以内です' }, 400);
     const weekday = new Date(`${date}T12:00:00+09:00`).getUTCDay();
-    if (weekday === 0 || weekday === 6 || isJapaneseNationalHoliday(date)) {
+    const windows=await consultationWindows(date);
+    if (!windows.length) {
       return json({ date, duration, timezone: TIMEZONE, slots: [], closed: true });
     }
 
@@ -104,14 +107,13 @@ export async function GET(request: NextRequest) {
 
     const hours = await getConsultationHours();
     const slots: { start: string; end: string; label: string }[] = [];
-    for (let start = epochForMinutes(date, timeMinutes(hours.start)); start + duration * MINUTE <= epochForMinutes(date, timeMinutes(hours.end)); start += 30 * MINUTE) {
+    for(const window of windows) for (let start = window.start; start + duration * MINUTE <= window.end; start += 30 * MINUTE) {
       const end = start + duration * MINUTE;
       if (start < Date.now() + 24 * 60 * MINUTE) continue;
-      if (start < epochAt(date, 13) && end > epochAt(date, 12)) continue;
       if (busy.some(v => start < v.end + 15 * MINUTE && end > v.start - 15 * MINUTE)) continue;
       slots.push({ start: new Date(start).toISOString(), end: new Date(end).toISOString(), label: `${labelTime(start)} ～ ${labelTime(end)}` });
     }
-    return json({ date, duration, timezone: TIMEZONE, slots, closed: false });
+    return json({ date, duration, timezone: TIMEZONE, slots: [...new Map(slots.map(s=>[s.start,s])).values()].sort((a,b)=>a.start.localeCompare(b.start)), closed: false });
   } catch (error) {
     console.error('Customer availability error:', error instanceof Error ? error.message : 'unknown');
     return json({ error: '空き時間の取得に失敗しました' }, 500);

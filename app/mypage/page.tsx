@@ -1,4 +1,5 @@
 'use client';
+import {scheduleEnabled} from '../../lib/cs-works/schedule';
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
@@ -161,7 +162,7 @@ export default function MyPage(){
          <a href="#project-list" className="sidebarNavItem">プロジェクト</a>
          <a href="#estimate-history" className="sidebarNavItem">見積り履歴</a>
          <Link href="/mypage/support" className="sidebarNavItem">メッセージ・相談</Link>
-         <Link href="/mypage/consultations" className="sidebarNavItem">オンライン相談</Link>
+         {scheduleEnabled&&<Link href="/mypage/schedule" className="sidebarNavItem">制作スケジュール</Link>}<Link href="/mypage/consultations" className="sidebarNavItem">オンライン相談</Link>
          <a href="https://www.create-support.co.jp/cs-works/cs-works-customer-manual.html" className="sidebarNavItem" target="_blank" rel="noopener noreferrer">ご利用ガイド ↗</a>
        </nav>
        <div className="sidebarDivider"/>

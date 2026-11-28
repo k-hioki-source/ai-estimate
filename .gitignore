@@ -3,3 +3,7 @@ node_modules
 *.tsbuildinfo
 .env*
 !.env.example
+
+# Local schedule verification / generated UI preview
+schedule-preview/
+supabase/.temp/
