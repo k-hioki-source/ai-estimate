@@ -61,3 +61,10 @@
 - Excelの日付・進捗率は数値セル。日本語と数式のような案件名は文字列として保持する。Excel編集内容はCS Worksへ同期しない。PDFは日本語フォントをブラウザーで描画した画像のため文字検索は不可。
 - 既存案件・工程のAPI読込結果が出力元。出力用に再入力は不要。既存DBにない工程日付や作業実績は管理者の登録・更新が必要。
 - 静的プレビューはサンプルデータのみ。本番データの連携確認は上記リリース条件に従う。
+
+## 2026-11-28 接続・既存構造の再確認
+- テストDBはACTIVE_HEALTHY表示だがhealth advisorはhibernated、SQLは接続タイムアウト。REST疎通は401。リモートmigrationは未実行。
+- 本番のメタデータのみ読取：projects/profiles/consultation_bookings、project_illustrations/project_delivery_assetsの参照列・型を照合。is_adminはprofiles.roleを参照するSECURITY DEFINER関数。制作明細に既存ユーザートリガーなし。
+- 既存RLSは案件所有者と管理者を分離している。これらの確認は実ユーザーによる結合検証の代替ではない。
+- Googleイベント削除にも作成時と同じ環境ガードを追加。専用テスト設定なしのpreview/developmentでは通信前に停止する。
+- `node scripts/test-consultation-external-guard.cjs`：外部通信をモックし、作成/削除の環境ガードと許可経路を検証。TypeScriptチェック通過。

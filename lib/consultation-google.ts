@@ -30,6 +30,7 @@ export async function googleBusy(token: string, calendarId: string, start: numbe
 }
 
 export async function removeGoogleEvent(token: string, calendarId: string, eventId: string) {
+  if(process.env.VERCEL_ENV!=='production'&&process.env.CSWORKS_BOOKING_EXTERNAL_WRITES!=='test')throw Error('検証用Google連携の設定が必要です。');
   const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
   const response = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
   if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error(`Google event cleanup failed (${response.status})`);
