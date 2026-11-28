@@ -1,3 +1,4 @@
+import {publicBookingEnabled} from '../../../../lib/consultation-availability';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient } from '../../../../lib/google-calendar-auth';
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
       .gte('starts_at', since).order('starts_at', { ascending: true }).limit(500);
     if (error) throw error;
     const rows = data ?? [];
-    const customerIds = [...new Set(rows.map(r => r.customer_id))];
+    const customerIds = [...new Set(rows.map(r => r.customer_id).filter(Boolean))];
     const profileMap = new Map<string, { company_name: string | null; contact_name: string | null; email: string | null }>();
     if (customerIds.length) {
       const { data: customers, error: customerError } = await db.from('profiles')
@@ -28,11 +29,13 @@ export async function GET(request: NextRequest) {
       if (customerError) throw customerError;
       for (const c of customers ?? []) profileMap.set(c.id, c);
     }
+    const guestMap=new Map<string,{company_name:string;contact_name:string;email:string}>();
+    if(publicBookingEnabled){const {data:guests,error:ge}=await db.from('consultation_guest_contacts').select('booking_id,company_name,contact_name,email').in('booking_id',rows.map(r=>r.id));if(ge)throw ge;for(const g of guests??[])guestMap.set(g.booking_id,g);}
     const bookings = rows.map(row => ({
       ...row,
-      company_name: profileMap.get(row.customer_id)?.company_name ?? null,
-      contact_name: profileMap.get(row.customer_id)?.contact_name ?? null,
-      customer_email: profileMap.get(row.customer_id)?.email ?? null,
+      company_name: profileMap.get(row.customer_id)?.company_name ?? guestMap.get(row.id)?.company_name ?? null,
+      contact_name: profileMap.get(row.customer_id)?.contact_name ?? guestMap.get(row.id)?.contact_name ?? null,
+      customer_email: profileMap.get(row.customer_id)?.email ?? guestMap.get(row.id)?.email ?? null,
     }));
     return json({ bookings });
   } catch (error) {

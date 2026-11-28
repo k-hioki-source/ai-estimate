@@ -1,4 +1,5 @@
 'use client';
+import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
 import IllustrationWorkflow from '../../../../components/cs-works/IllustrationWorkflow';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
@@ -1125,6 +1126,7 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
           My Pageへ戻る
         </button>
       </header>
+      {project && <ProductionSchedule projectId={project.id} />}
 
       {!project ? (
         <section className="projectDetailPanel">

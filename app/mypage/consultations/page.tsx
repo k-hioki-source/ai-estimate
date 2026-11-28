@@ -18,6 +18,7 @@ export default function ConsultationPage() {
   const [date, setDate] = useState(todayJST);
   const [duration, setDuration] = useState<30 | 60>(30);
   const [projectId, setProjectId] = useState('');
+  useEffect(()=>{setProjectId(new URLSearchParams(window.location.search).get('projectId')||'');},[]);
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [slots, setSlots] = useState<Slot[]>([]);

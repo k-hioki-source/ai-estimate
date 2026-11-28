@@ -1,0 +1,23 @@
+const {PGlite}=require(process.env.CSWORKS_PGLITE_PATH||'/tmp/csworks-schedule-tests/node_modules/@electric-sql/pglite');const fs=require('fs'),assert=require('node:assert/strict');
+const db=new PGlite(),id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,q=async(s,p=[]) => (await db.query(s,p)).rows;let n=0;const test=async(name,fn)=>{await fn();n++;console.log('PASS',name)};
+(async()=>{
+await db.exec(`create role anon;create role authenticated;create role service_role;create table consultation_bookings(id uuid primary key default gen_random_uuid(),customer_id uuid not null,staff_id uuid not null,project_id uuid,title text,notes text,starts_at timestamptz,ends_at timestamptz,status text,google_event_id text,google_meet_url text,created_at timestamptz default now(),updated_at timestamptz default now());`);
+await db.exec(fs.readFileSync('supabase/migrations/20261128013424_consultation_public_booking.sql','utf8'));
+const start=new Date(Date.now()+3*86400000).toISOString(),end=new Date(Date.parse(start)+1800000).toISOString();
+await q(`insert into consultation_requests(id,token_hash,email,company_name,contact_name,notes,starts_at,ends_at) values($1,$2,'customer@example.test','Test','Person','相談',$3,$4),($5,$6,'other@example.test','Other','Person','相談',$3,$4)`,[id(1),'a'.repeat(64),start,end,id(2),'b'.repeat(64)]);
+await db.exec('set role service_role');let bid;
+await test('unverified guest reservation denied',async()=>assert.rejects(()=>q('select csworks_reserve_guest($1,$2,$3,$4)',[id(1),'x'.repeat(64),id(9),'m'.repeat(64)]),e=>e.code==='42501'));
+await test('verified guest receives one pending reservation',async()=>{bid=(await q('select csworks_reserve_guest($1,$2,$3,$4) id',[id(1),'a'.repeat(64),id(9),'m'.repeat(64)]))[0].id});
+await test('same verification retry returns same booking',async()=>assert.equal((await q('select csworks_reserve_guest($1,$2,$3,$4) id',[id(1),'a'.repeat(64),id(9),'m'.repeat(64)]))[0].id,bid));
+await test('another guest cannot reserve overlapping slot',async()=>assert.rejects(()=>q('select csworks_reserve_guest($1,$2,$3,$4)',[id(2),'b'.repeat(64),id(9),'n'.repeat(64)]),e=>e.code==='23P01'));
+await test('email throttle is stored in DB',async()=>{for(let i=0;i<3;i++)assert.equal((await q("select csworks_consultation_throttle('email:test',3) ok"))[0].ok,true);assert.equal((await q("select csworks_consultation_throttle('email:test',3) ok"))[0].ok,false)});
+await db.exec('reset role');await q("update consultation_bookings set status='confirmed' where id=$1",[bid]);
+await db.exec('set role service_role');let replacement;
+await test('replacement keeps old confirmed until external steps complete',async()=>{replacement=(await q('select csworks_reserve_replacement($1,$2) id',[bid,new Date(Date.parse(start)+86400000).toISOString()]))[0].id;});
+await test('different simultaneous replacement rejected',async()=>assert.rejects(()=>q('select csworks_reserve_replacement($1,$2)',[bid,new Date(Date.parse(start)+2*86400000).toISOString()]),e=>e.code==='40001'));
+await test('finalization atomically transfers guest access to new booking',async()=>{await q('select csworks_finish_replacement($1,$2,$3,$4)',[bid,replacement,'event','https://meet.google.com/aaa-bbbb-ccc']);await db.exec('reset role');const rows=await q('select id,status from consultation_bookings');assert.equal(rows.find(r=>r.id===bid).status,'cancelled');assert.equal(rows.find(r=>r.id===replacement).status,'confirmed');const contacts=await q('select * from consultation_guest_contacts');assert.equal(contacts.length,2);assert.equal(contacts[0].token_hash,contacts[1].token_hash)});
+await db.exec('set role authenticated');
+await test('members cannot read guest contact or verification tables',async()=>{await assert.rejects(()=>q('select * from consultation_guest_contacts'),e=>e.code==='42501');await assert.rejects(()=>q('select * from consultation_requests'),e=>e.code==='42501')});
+await test('members cannot call service reservation RPC',async()=>assert.rejects(()=>q('select csworks_reserve_guest($1,$2,$3,$4)',[id(1),'a'.repeat(64),id(9),'m'.repeat(64)]),e=>e.code==='42501'));
+console.log(`${n} booking DB checks passed`);await db.close();
+})().catch(e=>{console.error(e);process.exit(1)});

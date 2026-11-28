@@ -1,3 +1,5 @@
+import {accessToken,googleBusy,removeGoogleEvent} from '../../../../lib/consultation-google';
+import {allowedConsultationTime} from '../../../../lib/consultation-availability';
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { adminClient, decryptToken } from '../../../../lib/google-calendar-auth';
@@ -18,43 +20,10 @@ const dateInTokyo = (time: number) => {
 const timeAt = (day: string, hour: number, minute = 0) => Date.parse(`${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+09:00`);
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'unknown';
 
-async function accessToken(refresh: string): Promise<string> {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new Error('Google credentials missing');
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: decryptToken(refresh), grant_type: 'refresh_token' }),
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error(`Google refresh failed (${response.status})`);
-  const data = await response.json() as { access_token?: string };
-  if (!data.access_token) throw new Error('Google access token missing');
-  return data.access_token;
-}
-
-async function googleBusy(token: string, calendarId: string, start: number, end: number) {
-  const response = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ timeMin: new Date(start).toISOString(), timeMax: new Date(end).toISOString(), timeZone: TIMEZONE, items: [{ id: calendarId }] }),
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error(`Google freeBusy failed (${response.status})`);
-  const data = await response.json() as { calendars?: Record<string, { busy?: { start: string; end: string }[]; errors?: unknown[] }> };
-  const calendar = data.calendars?.[calendarId];
-  if (!calendar || !Array.isArray(calendar.busy) || (calendar.errors?.length ?? 0)) throw new Error('Google freeBusy calendar error');
-  return calendar.busy.map(v => ({ start: Date.parse(v.start), end: Date.parse(v.end) }));
-}
-
-async function removeGoogleEvent(token: string, calendarId: string, eventId: string) {
-  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
-  const response = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-  if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error(`Google event cleanup failed (${response.status})`);
-}
-
 type RequestBody = { start?: unknown; duration?: unknown; projectId?: unknown; title?: unknown; notes?: unknown };
 
 export async function POST(request: NextRequest) {
+  if(process.env.VERCEL_ENV==='preview'&&process.env.CSWORKS_BOOKING_EXTERNAL_WRITES!=='test')return json({error:'プレビューでは実際の予約変更を停止しています。'},503);
   let bookingId: string | null = null;
   let eventId: string | null = null;
   let calendarId = 'primary';
@@ -82,10 +51,7 @@ export async function POST(request: NextRequest) {
     const opening = epochForMinutes(day, timeMinutes(hours.start));
     const closing = epochForMinutes(day, timeMinutes(hours.end));
     if (day < dateInTokyo(Date.now()) || day > dateInTokyo(Date.now() + 60 * 86_400_000) ||
-        start < Date.now() + 24 * 60 * MINUTE || weekday === 0 || weekday === 6 || isJapaneseNationalHoliday(day) ||
-        start < opening || end > closing ||
-        (start < timeAt(day, 13) && end > timeAt(day, 12)) ||
-        (start - opening) % (30 * MINUTE) !== 0) {
+        start < Date.now() + 24 * 60 * MINUTE || !(await allowedConsultationTime(day,start,end))) {
       return json({ error: '予約できない日時です。空き時間から選択してください' }, 400);
     }
 
