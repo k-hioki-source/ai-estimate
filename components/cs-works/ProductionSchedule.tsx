@@ -19,6 +19,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
  const [view,setView]=useState<'calendar'|'gantt'|'list'>('calendar'),[period,setPeriod]=useState<'month'|'week'>('month'),[scale,setScale]=useState<'day'|'week'|'month'>('day'),[anchor,setAnchor]=useState(todayTokyo);
  const [company,setCompany]=useState(''),[projectFilter,setProjectFilter]=useState(''),[status,setStatus]=useState(''),[collapsed,setCollapsed]=useState<string[]>([]),[edit,setEdit]=useState<ScheduleProject|null>(null),[details,setDetails]=useState<{project:ScheduleProject;phase:Phase}|null>(null);
  const drag=useRef<Drag|null>(null),didDrag=useRef(false),savingRef=useRef(false);
+ const [exportStart,setExportStart]=useState(''),[exportEnd,setExportEnd]=useState(''),[paper,setPaper]=useState<'a4'|'a3'>('a4'),[exporting,setExporting]=useState(false);
  const today=todayTokyo();
  function navigate(direction:number){if(view==='calendar'&&period==='month'){const d=new Date(anchor+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+direction);setAnchor(d.toISOString().slice(0,10));}else setAnchor(addDays(anchor,direction*(view==='calendar'?7:30)));}
  async function reload(){try{setError('');setData(await scheduleRequest(projectId));}catch(e){setError((e as Error).message);}}
@@ -65,6 +66,14 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
  const ganttStart=scale==='day'?addDays(anchor,-7):monthStart;
  const width=scale==='day'?34:scale==='week'?14:5;
  const ganttDays=Array.from({length:scale==='day'?60:scale==='week'?180:366},(_,i)=>addDays(ganttStart,i));
+ async function exportFile(format:'pdf'|'xlsx'){
+  if(!data||exporting)return;setExporting(true);setError('');
+  try{const options={start:exportStart||(view==='gantt'?ganttStart:calendarDays[0]),end:exportEnd||(view==='gantt'?ganttDays.at(-1)!:calendarDays.at(-1)!),admin:data.admin,paper};
+   const {schedulePdf,scheduleWorkbook,downloadScheduleFile}=await import('../../lib/cs-works/schedule-export');
+   const file=format==='pdf'?await schedulePdf(projects,options):scheduleWorkbook(projects,options);
+   downloadScheduleFile(file,`CSWorks_Gantt_${options.start}_${options.end}.${format}`);setNotice('ガントチャートを書き出しました。');
+  }catch(e){setError((e as Error).message);}finally{setExporting(false);}
+ }
  const weekend=(date:string)=>[0,6].includes(new Date(date+'T00:00:00Z').getUTCDay())||isJapaneseNationalHoliday(date);
  function bar(project:ScheduleProject,phase:Phase,date?:string){return <div className={styles.bar} style={{background:date?color(project.id):phaseColor(phase),touchAction:data?.admin?'none':'auto'}} onPointerDown={e=>startDrag(e,project,phase,'move',width,!!date,date)}>
   {data?.admin&&<span role="presentation" className={styles.handle} title="開始日を変更" onPointerDown={e=>startDrag(e,project,phase,'start',width,!!date,date)}>‹</span>}
@@ -93,6 +102,12 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    {view==='calendar'&&<select aria-label="カレンダー表示単位" value={period} onChange={e=>setPeriod(e.target.value as typeof period)}><option value="month">月表示</option><option value="week">週表示</option></select>}
    {view==='gantt'&&<select aria-label="ガント表示単位" value={scale} onChange={e=>setScale(e.target.value as typeof scale)}><option value="day">日単位</option><option value="week">週単位</option><option value="month">月単位</option></select>}
   </div>
+  <details className={styles.exportPanel}><summary>ガントチャートをPDF・Excelに出力</summary><p className={styles.hint}>絞り込み中の案件・指定期間を出力します。折りたたんだ工程も含みます。お客様用には非公開工程・社内備考を含めません。Excelは出力時点のデータで、CS Worksへの自動同期はありません。</p><div className={styles.toolbar}>
+   <label>出力開始日 <input aria-label="出力開始日" type="date" value={exportStart||(view==='gantt'?ganttStart:calendarDays[0])} onChange={e=>setExportStart(e.target.value)}/></label>
+   <label>出力終了日 <input aria-label="出力終了日" type="date" value={exportEnd||(view==='gantt'?ganttDays.at(-1)!:calendarDays.at(-1)!)} onChange={e=>setExportEnd(e.target.value)}/></label>
+   <label>用紙 <select aria-label="出力用紙" value={paper} onChange={e=>setPaper(e.target.value as 'a4'|'a3')}><option value="a4">A4横</option><option value="a3">A3横</option></select></label>
+   <button disabled={exporting||!projects.length} onClick={()=>void exportFile('pdf')}>{exporting?'出力中…':'PDFを書き出す'}</button><button disabled={exporting||!projects.length} onClick={()=>void exportFile('xlsx')}>Excelを書き出す</button>
+  </div><p className={styles.hint}>期間は最大366日。PDFは日付と工程が読める大きさで複数ページに分割します。</p></details>
   {data.admin&&<p className={styles.hint}>予定をドラッグして移動、両端の ‹ › で期間を変更できます。🔒 確約納期は移動できません。</p>}
   {view==='calendar'&&<div className={styles.calendarWrap}><div className={styles.calendar}>
    {['日','月','火','水','木','金','土'].map(d=><div key={d} className={styles.weekday}>{d}</div>)}
