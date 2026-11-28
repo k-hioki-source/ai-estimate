@@ -1,3 +1,9 @@
+// Verified against Cabinet Office published calendar on 2026-11-28.
+// https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+const published:Record<string,string[]>={
+ '2026':['01-01','01-12','02-11','02-23','03-20','04-29','05-03','05-04','05-05','05-06','07-20','08-11','09-21','09-22','09-23','10-12','11-03','11-23'],
+ '2027':['01-01','01-11','02-11','02-23','03-21','03-22','04-29','05-03','05-04','05-05','07-19','08-11','09-20','09-23','10-11','11-03','11-23']
+};
 /** Japanese national holidays, 2000-2099 (statutory recurring rules and observed holidays).
  * Exceptional one-off holidays (e.g. Olympic rescheduling, imperial ceremonies) are not modeled.
  * For production, reconcile with an official published holiday calendar annually.
@@ -9,6 +15,7 @@ function weekday(y:number,m:number,d:number){return utcDate(y,m,d).getUTCDay();}
 function nthMonday(y:number,m:number,n:number){return 1+(8-weekday(y,m,1))%7+7*(n-1);}
 function equinox(y:number,autumn:boolean){return Math.floor((autumn?23.2488:20.8431)+0.242194*(y-1980)-Math.floor((y-1980)/4));}
 export function isJapaneseNationalHoliday(date:string):boolean {
+  if(published[date.slice(0,4)])return published[date.slice(0,4)].includes(date.slice(5));
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if(!m) return false;
   const y=Number(m[1]),month=Number(m[2]),day=Number(m[3]);
