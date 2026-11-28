@@ -45,7 +45,7 @@
 テスト用Supabase jjiebuuasaimaqemhiua は管理API上ACTIVE_HEALTHYですが、health advisorがhibernatedを返し、RESTへの接続による復帰要求後もSQL接続がタイムアウトしたため、リモートDBへの適用は行っていない。
 本番DBは tnswnyegvepundtepfqn。検証の代用として本番へ適用しない。
 
-1. テストDB接続を復旧し、実際の既存スキーマ・RLSと追加migrationを統合検証する。
+1. テストDB接続は復旧済み。追加migrationの適用とSQLロール別の検証は完了。ブラウザーから実認証・API経由の検証は未完了。
 2. 専用Googleカレンダーで、予約作成・変更・取消・Google側エラー時の再試行を検証する。
 3. 未登録の参加者がMeetへ参加できるか、ホストの入室許可設定も確認する。
 4. メール失敗/通信切断、長時間pending、24時間を越えた通知再送の管理者対応を確認する。
@@ -68,3 +68,12 @@
 - 既存RLSは案件所有者と管理者を分離している。これらの確認は実ユーザーによる結合検証の代替ではない。
 - Googleイベント削除にも作成時と同じ環境ガードを追加。専用テスト設定なしのpreview/developmentでは通信前に停止する。
 - `node scripts/test-consultation-external-guard.cjs`：外部通信をモックし、作成/削除の環境ガードと許可経路を検証。TypeScriptチェック通過。
+
+## 2026-11-28 テストSupabaseへの適用・SQL統合検証
+- cs-works-testへの接続が復旧。production_schedule / consultation_public_bookingを適用。本番は未変更。
+- 既存テスト用consultation_bookingsは空で、staff_id/google_event_id/updated_atと本番のNOT NULL・重複予約制約等が欠けていた。test_consultation_baseline_alignmentで補完。再現用SQLはscripts/test-consultation-baseline.sql（テスト専用。本番migrationに含めない）。
+- scripts/test-remote-production-schedule.sqlを実行し成功：管理者保存、30%進捗、バージョン競合、顧客の非公開情報遮断、他社案件拒否、編集拒否、納期保持、履歴・通知キュー。
+- scripts/test-remote-consultation.sqlを実行し成功：ゲスト予約、再送の同一結果、重複予約拒否、不正トークン拒否、日程変更、管理トークン引継ぎ、回数制限、匿名RPC拒否、顧客のゲスト個人情報読取拒否。
+- 両試験ともトランザクション内に生成した架空ユーザー・案件・予約のみ使用し、ROLLBACK済み。実メール・Google操作はしていない。
+- Security Advisorの新規テーブルの「RLS Enabled No Policy」は直接アクセス拒否の意図どおり。schedule RPCは内部で所有者/管理者検証をする。既存のrls_auto_enableの公開実行権と漏洩パスワード保護無効の警告は別途確認が必要。https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable
+- テストDBにはgoogle_calendar_connectionsとconsultation_settingsが存在しない。画面→実認証→API→DBの試験、専用Google接続とメール送信の試験は未完了。静的プレビューは引き続きサンプル専用。
