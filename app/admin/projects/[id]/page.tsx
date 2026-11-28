@@ -1,4 +1,5 @@
 'use client';
+import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
 import IllustrationWorkflow from '../../../../components/cs-works/IllustrationWorkflow';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
@@ -838,6 +839,7 @@ export default function AdminPage() {
           案件一覧へ
         </button>
       </header>
+      {project && <ProductionSchedule projectId={project.id} />}
 
       {error ? <div className="errorBox noticeBox">{error}</div> : null}
       {message ? <div className="successBox noticeBox">{message}</div> : null}
