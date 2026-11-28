@@ -7,6 +7,7 @@ import {isJapaneseNationalHoliday} from '../../lib/jp-holidays';
 import styles from './ProductionSchedule.module.css';
 const statusLabels={not_started:'未着手',active:'進行中',complete:'完了',paused:'保留'};
 const projectStatuses:Record<string,string>={quote_requested:'見積依頼',quote_presented:'見積提示済み',ordered:'発注済み',in_production:'制作中',customer_review:'お客様確認中',revision:'修正中',approved:'確認済み',delivered:'納品済み',invoice_requested:'請求依頼',invoiced:'請求済み',completed:'完了',cancelled:'キャンセル'};
+const activeProjectStatuses=new Set(['quote_requested','quote_reviewing','quote_presented','ordered','in_production','customer_review','revision','approved','delivered','invoice_requested','invoiced']);
 const colors=['#087f8c','#3864bf','#9761b5','#b06020','#178256','#aa4060','#586d80'];
 const color=(id:string)=>colors[[...id].reduce((n,c)=>n+c.charCodeAt(0),0)%colors.length];
 const phaseColor=(p:Phase)=>colors[Math.abs(p.position)%colors.length];
@@ -18,13 +19,15 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
  const [data,setData]=useState<ScheduleData|null>(null),[error,setError]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState('');
  const [view,setView]=useState<'calendar'|'gantt'|'list'>('calendar'),[period,setPeriod]=useState<'month'|'week'>('month'),[scale,setScale]=useState<'day'|'week'|'month'>('day'),[anchor,setAnchor]=useState(todayTokyo);
  const [company,setCompany]=useState(''),[projectFilter,setProjectFilter]=useState(''),[status,setStatus]=useState(''),[collapsed,setCollapsed]=useState<string[]>([]),[edit,setEdit]=useState<ScheduleProject|null>(null),[details,setDetails]=useState<{project:ScheduleProject;phase:Phase}|null>(null);
+ const [projectScope,setProjectScope]=useState<'all'|'active'>('all');
  const drag=useRef<Drag|null>(null),didDrag=useRef(false),savingRef=useRef(false);
  const [exportStart,setExportStart]=useState(''),[exportEnd,setExportEnd]=useState(''),[paper,setPaper]=useState<'a4'|'a3'>('a4'),[exporting,setExporting]=useState(false);
  const today=todayTokyo();
  function navigate(direction:number){if(view==='calendar'&&period==='month'){const d=new Date(anchor+'T00:00:00Z');d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+direction);setAnchor(d.toISOString().slice(0,10));}else setAnchor(addDays(anchor,direction*(view==='calendar'?7:30)));}
  async function reload(){try{setError('');setData(await scheduleRequest(projectId));}catch(e){setError((e as Error).message);}}
  useEffect(()=>{if(scheduleEnabled)void reload();},[projectId]); // eslint-disable-line react-hooks/exhaustive-deps
- const projects=(data?.projects??[]).filter(p=>(!company||p.company_name===company)&&(!projectFilter||p.id===projectFilter)&&(!status||p.status===status));
+ const scopedProjects=(data?.projects??[]).filter(p=>projectScope==='all'||activeProjectStatuses.has(p.status));
+ const projects=scopedProjects.filter(p=>(!company||p.company_name===company)&&(!projectFilter||p.id===projectFilter)&&(!status||p.status===status));
  async function save(next:ScheduleProject){
   if(savingRef.current||!data?.admin)return;
   try{
@@ -86,8 +89,9 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
   {!data?<p>スケジュールを読み込んでいます…</p>:<>
   <div className={styles.toolbar}>
    <div className={styles.tabs}>{(['calendar','gantt','list'] as const).map(v=><button key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{v==='calendar'?'カレンダー':v==='gantt'?'ガントチャート':'予定一覧'}</button>)}</div>
+   {!projectId&&<select aria-label="案件の表示範囲" value={projectScope} onChange={e=>{setProjectScope(e.target.value as 'all'|'active');setProjectFilter('');setStatus('');}}><option value="all">全案件を表示</option><option value="active">稼働中案件のみ（完了・見送りを除く）</option></select>}
    {data.admin&&<select aria-label="顧客で絞り込み" value={company} onChange={e=>setCompany(e.target.value)}><option value="">全顧客</option>{[...new Set(data.projects.map(p=>p.company_name).filter(Boolean))].map(c=><option key={c} value={c!}>{c}</option>)}</select>}
-   {!projectId&&<select aria-label="案件で絞り込み" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="">全案件</option>{data.projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>}
+   {!projectId&&<select aria-label="案件で絞り込み" value={projectFilter} onChange={e=>setProjectFilter(e.target.value)}><option value="">全案件</option>{scopedProjects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>}
    {data.admin&&<select aria-label="ステータスで絞り込み" value={status} onChange={e=>setStatus(e.target.value)}><option value="">全ステータス</option>{[...new Set(data.projects.map(p=>p.status))].map(s=><option key={s} value={s}>{projectStatuses[s]??s}</option>)}</select>}
    <Link href={`/mypage/consultations${projectId?'?projectId='+projectId:''}`}>オンライン相談を予約</Link>
   </div>
@@ -114,7 +118,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    {calendarDays.map(date=><div key={date} data-schedule-date={date} className={`${styles.cell} ${weekend(date)?styles.holiday:''} ${date===today?styles.today:''}`}><strong>{date.slice(5).replace('-','/')}</strong>
     {projects.flatMap(p=>p.phases.filter(s=>s.starts_on<=date&&s.ends_on>=date).map(s=><div key={s.id}>{bar(p,s,date)}</div>))}
     {projects.filter(p=>p.confirmed_deadline===date).map(p=><div key={p.id} className={styles.deadline}>🔒 {p.title} 確約納期</div>)}
-    {data.bookings.filter(b=>dateJST(b.starts_at)===date&&(!projectFilter||b.project_id===projectFilter)&&(!company&&!status||projects.some(p=>p.id===b.project_id))).map(b=><a className={styles.meeting} key={b.id} href="/mypage/consultations/history">{clock(b.starts_at)} MTG：{b.title}</a>)}
+    {data.bookings.filter(b=>dateJST(b.starts_at)===date&&(!projectFilter||b.project_id===projectFilter)&&(projectScope==='all'&&!company&&!status||projects.some(p=>p.id===b.project_id))).map(b=><a className={styles.meeting} key={b.id} href="/mypage/consultations/history">{clock(b.starts_at)} MTG：{b.title}</a>)}
    </div>)}
   </div></div>}
   {view==='gantt'&&<div className={styles.ganttScroll}><div style={{width:220+ganttDays.length*width,position:'relative'}}>
