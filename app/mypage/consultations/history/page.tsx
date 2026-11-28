@@ -1,4 +1,5 @@
 'use client';
+import ConsultationReschedule from '../../../../components/cs-works/ConsultationReschedule';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -133,6 +134,7 @@ export default function ConsultationHistoryPage() {
               : null}
             {b.status === 'confirmed' && Date.parse(b.starts_at) - Date.now() < 24 * 60 * 60 * 1000
               ? <p className="subInfo">開始24時間以内のキャンセルは運営にお問い合わせください。</p> : null}
+            {b.status==='confirmed'&&Date.parse(b.starts_at)>Date.now()&&<ConsultationReschedule id={b.id} duration={(Date.parse(b.ends_at)-Date.parse(b.starts_at))/60000} onDone={()=>window.location.reload()}/>}
             {b.status === 'pending' ? <p className="subInfo">予約処理中です。確定までしばらくお待ちください。</p> : null}
             {b.status === 'confirmed' && !validMeet ? <p className="subInfo">Meetリンクを確認できません。運営にお問い合わせください。</p> : null}
           </section>;

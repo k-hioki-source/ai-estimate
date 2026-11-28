@@ -42,7 +42,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    savingRef.current=true;setSaving(true);setError('');setNotice('');
    const progress=next.progress.mode==='counts'?next.progress:{...next.progress,total:0,unstarted:0,producing:0,proofing:0,finished:0,approved:0,delivered:0};
    const result=await scheduleRequest(undefined,{projectId:next.id,version:original.version,requestId:crypto.randomUUID(),phases:next.phases,progress,items:next.items.map(i=>({id:i.id,stage:i.stage})),confirmPublic:changed.length>0});
-   setData(d=>d?{...d,projects:d.projects.map(p=>p.id===next.id?result.projects[0]:p)}:result);setEdit(null);setNotice(changed.length?'保存しました（管理者限定・通知なし）。':'保存しました。');
+   setData(d=>d?{...d,projects:d.projects.map(p=>p.id===next.id?result.projects[0]:p)}:result);setEdit(null);setNotice(changed.length?'保存しました。日程変更通知を登録しました。':'保存しました。');
   }catch(e){setError((e as Error).message);}finally{savingRef.current=false;setSaving(false);}
  }
  useEffect(()=>{
@@ -84,7 +84,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
   {data?.admin&&<span role="presentation" className={styles.handle} title="終了日を変更" onPointerDown={e=>startDrag(e,project,phase,'end',width,!!date,date)}>›</span>}
  </div>;}
  return <section className={styles.root} aria-label="制作スケジュール">
-  <div className={styles.header}><div><span className={styles.eyebrow}>CS WORKS / SCHEDULE</span><h2>制作スケジュール</h2><p>管理者限定の試験運用中です。お客様への公開・通知は行いません。</p><p>制作の予定と進捗を確認できます。</p></div><button disabled={saving} onClick={()=>void reload()}>再読込</button></div>
+  <div className={styles.header}><div><span className={styles.eyebrow}>CS WORKS / SCHEDULE</span><h2>制作スケジュール</h2><p>制作の予定と進捗を確認できます。</p></div><button disabled={saving} onClick={()=>void reload()}>再読込</button></div>
   {error&&<p role="alert" className={styles.error}>{error}</p>}{notice&&<p role="status">{notice}</p>}
   {!data?<p>スケジュールを読み込んでいます…</p>:<>
   <div className={styles.toolbar}>

@@ -1,4 +1,6 @@
 'use client';
+import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
+import {scheduleEnabled} from '../../../../lib/cs-works/schedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
 import IllustrationWorkflow from '../../../../components/cs-works/IllustrationWorkflow';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
@@ -1125,6 +1127,7 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
           My Pageへ戻る
         </button>
       </header>
+      {project && scheduleEnabled && <details key={project.id} style={{marginTop:18,border:"1px solid #dce5ef",borderRadius:14,background:"#fff"}}><summary style={{padding:"16px 20px",cursor:"pointer",fontWeight:700}}>制作スケジュール・進捗を開く／閉じる</summary><ProductionSchedule projectId={project.id} /></details>}
 
       {!project ? (
         <section className="projectDetailPanel">

@@ -1,3 +1,4 @@
+import {publicBookingEnabled} from '../../../../lib/consultation-availability';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient, decryptToken } from '../../../../lib/google-calendar-auth';
 import { sendConsultationEmails } from '../../../../lib/consultation-email';
@@ -8,6 +9,7 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
+  if(process.env.VERCEL_ENV==='preview'&&process.env.CSWORKS_BOOKING_EXTERNAL_WRITES!=='test')return json({error:'プレビューでは実際の予約変更を停止しています。'},503);
   try {
     const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '');
     if (!bearer) return json({ error: 'ログインが必要です' }, 401);
@@ -42,6 +44,8 @@ export async function POST(request: NextRequest) {
     if (!isAdmin && Date.parse(booking.starts_at) <= Date.now()) {
       return json({ error: '開始済みの予約はキャンセルできません' }, 403);
     }
+
+    if(publicBookingEnabled){const {data:change,error:changeError}=await db.from('consultation_replacements').select('new_id').eq('old_id',booking.id).maybeSingle();if(changeError)throw changeError;if(change)return json({error:'日程変更の処理中です。変更処理を完了してください。'},409);}
 
     // Use the exact staff connection, not an arbitrary administrator's calendar.
     const { data: connection, error: connectionError } = await db.from('google_calendar_connections')
