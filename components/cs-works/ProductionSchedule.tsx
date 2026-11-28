@@ -17,6 +17,7 @@ const dateJST=(s:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo'
 type Drag={project:ScheduleProject;phase:Phase;edge:'move'|'start'|'end';x:number;y:number;unit:number;calendar:boolean;anchor:string};
 export default function ProductionSchedule({projectId}:{projectId?:string}){
  const [data,setData]=useState<ScheduleData|null>(null),[error,setError]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState('');
+ const [dayWidth,setDayWidth]=useState(120);
  const [view,setView]=useState<'calendar'|'gantt'|'list'>('calendar'),[period,setPeriod]=useState<'month'|'week'>('month'),[scale,setScale]=useState<'day'|'week'|'month'>('day'),[anchor,setAnchor]=useState(todayTokyo);
  const [company,setCompany]=useState(''),[projectFilter,setProjectFilter]=useState(''),[status,setStatus]=useState(''),[collapsed,setCollapsed]=useState<string[]>([]),[edit,setEdit]=useState<ScheduleProject|null>(null),[details,setDetails]=useState<{project:ScheduleProject;phase:Phase}|null>(null);
  const [projectScope,setProjectScope]=useState<'all'|'active'>('all');
@@ -66,8 +67,8 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
  const monthStart=anchor.slice(0,7)+'-01';
  const start=period==='week'?addDays(anchor,-new Date(anchor+'T00:00:00Z').getUTCDay()):addDays(monthStart,-new Date(monthStart+'T00:00:00Z').getUTCDay());
  const calendarDays=Array.from({length:period==='week'?7:42},(_,i)=>addDays(start,i));
- const ganttStart=scale==='day'?addDays(anchor,-7):monthStart;
- const width=scale==='day'?34:scale==='week'?14:5;
+ const ganttStart=scale==='day'?addDays(anchor,-1):monthStart;
+ const width=scale==='day'?dayWidth:scale==='week'?14:5;
  const ganttDays=Array.from({length:scale==='day'?60:scale==='week'?180:366},(_,i)=>addDays(ganttStart,i));
  async function exportFile(format:'pdf'|'xlsx'){
   if(!data||exporting)return;setExporting(true);setError('');
@@ -105,6 +106,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
   <div className={styles.toolbar}><button onClick={()=>navigate(-1)}>前へ</button><input aria-label="表示基準日" type="date" value={anchor} onChange={e=>e.target.value&&setAnchor(e.target.value)}/><button onClick={()=>setAnchor(today)}>今日</button><button onClick={()=>navigate(1)}>次へ</button>
    {view==='calendar'&&<select aria-label="カレンダー表示単位" value={period} onChange={e=>setPeriod(e.target.value as typeof period)}><option value="month">月表示</option><option value="week">週表示</option></select>}
    {view==='gantt'&&<select aria-label="ガント表示単位" value={scale} onChange={e=>setScale(e.target.value as typeof scale)}><option value="day">日単位</option><option value="week">週単位</option><option value="month">月単位</option></select>}
+   {view==='gantt'&&scale==='day'&&<label>1日の表示幅 <select aria-label="1日の表示幅" value={dayWidth} onChange={e=>setDayWidth(Number(e.target.value))}><option value={80}>コンパクト</option><option value={120}>標準（広め）</option><option value={180}>さらに広く</option></select></label>}
   </div>
   <details className={styles.exportPanel}><summary>ガントチャートをPDF・Excelに出力</summary><p className={styles.hint}>絞り込み中の案件・指定期間を出力します。折りたたんだ工程も含みます。お客様用には非公開工程・社内備考を含めません。Excelは出力時点のデータで、CS Worksへの自動同期はありません。</p><div className={styles.toolbar}>
    <label>出力開始日 <input aria-label="出力開始日" type="date" value={exportStart||(view==='gantt'?ganttStart:calendarDays[0])} onChange={e=>setExportStart(e.target.value)}/></label>
@@ -122,7 +124,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    </div>)}
   </div></div>}
   {view==='gantt'&&<div className={styles.ganttScroll}><div style={{width:220+ganttDays.length*width,position:'relative'}}>
-   <div className={styles.ganttRow}><div className={styles.ganttLabel}>案件・工程</div><div className={styles.timeline} style={{height:32}}>{ganttDays.map((d,i)=><div key={d} className={`${styles.tick} ${weekend(d)?styles.holiday:''}`} style={{left:i*width,width}}>{scale==='day'?d.slice(8):scale==='week'?(i%7===0?d.slice(5):''):(d.endsWith('-01')?d.slice(0,7):'')}</div>)}</div></div>
+   <div className={styles.ganttRow}><div className={styles.ganttLabel}>案件・工程</div><div className={styles.timeline} style={{height:32}}>{ganttDays.map((d,i)=><div key={d} className={`${styles.tick} ${weekend(d)?styles.holiday:''}`} style={{left:i*width,width}}>{scale==='day'?d.slice(5):scale==='week'?(i%7===0?d.slice(5):''):(d.endsWith('-01')?d.slice(0,7):'')}</div>)}</div></div>
    {projects.map(p=><div key={p.id}><div className={styles.projectRow}><button aria-expanded={!collapsed.includes(p.id)} onClick={()=>setCollapsed(c=>c.includes(p.id)?c.filter(x=>x!==p.id):[...c,p.id])}>{collapsed.includes(p.id)?'▶':'▼'} {p.title}</button>{p.confirmed_deadline&&<span> 🔒 確約納期 {p.confirmed_deadline}</span>}</div>
     {!collapsed.includes(p.id)&&p.phases.map(s=><div key={s.id} className={styles.ganttRow}><div className={styles.ganttLabel}>{s.name}</div><div className={styles.timeline} style={{width:ganttDays.length*width}}>
      {ganttDays.map((d,i)=>weekend(d)?<span key={d} className={styles.shade} style={{left:i*width,width}}/>:null)}
