@@ -1,5 +1,6 @@
 'use client';
 import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
+import { scheduleEnabled } from '../../../../lib/cs-works/schedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
 import IllustrationWorkflow from '../../../../components/cs-works/IllustrationWorkflow';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
@@ -839,7 +840,12 @@ export default function AdminPage() {
           案件一覧へ
         </button>
       </header>
-      {project && <ProductionSchedule projectId={project.id} />}
+      {project && scheduleEnabled && (
+        <details key={project.id} className="scheduleDisclosure">
+          <summary>制作スケジュール・進捗を開く／閉じる</summary>
+          <ProductionSchedule projectId={project.id} />
+        </details>
+      )}
 
       {error ? <div className="errorBox noticeBox">{error}</div> : null}
       {message ? <div className="successBox noticeBox">{message}</div> : null}
@@ -1681,6 +1687,9 @@ export default function AdminPage() {
       )}
 
       <style jsx>{`
+        .scheduleDisclosure { margin-top: 18px; border: 1px solid #dce5ef; border-radius: 14px; background: #fff; }
+        .scheduleDisclosure > summary { padding: 16px 20px; cursor: pointer; color: #18324d; font-weight: 700; }
+        .scheduleDisclosure > summary:focus-visible { outline: 2px solid #087f8c; outline-offset: 2px; border-radius: 14px; }
         .noticeBox { margin-top: 18px; }
         .successBox { padding: 12px 14px; border-radius: 10px; background: #eefbf3; color: #16733b; font-weight: 700; }
         .projectHero {
