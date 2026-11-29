@@ -108,7 +108,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    {view==='gantt'&&<select aria-label="ガント表示単位" value={scale} onChange={e=>setScale(e.target.value as typeof scale)}><option value="day">日単位</option><option value="week">週単位</option><option value="month">月単位</option></select>}
    {view==='gantt'&&scale==='day'&&<label>1日の表示幅 <select aria-label="1日の表示幅" value={dayWidth} onChange={e=>setDayWidth(Number(e.target.value))}><option value={80}>コンパクト</option><option value={120}>標準（広め）</option><option value={180}>さらに広く</option></select></label>}
   </div>
-  <details className={styles.exportPanel}><summary>ガントチャートをPDF・Excelに出力</summary><p className={styles.hint}>絞り込み中の案件・指定期間を出力します。折りたたんだ工程も含みます。お客様用には非公開工程・社内備考を含めません。Excelは出力時点のデータで、CS Worksへの自動同期はありません。</p><div className={styles.toolbar}>
+  <details className={styles.exportPanel}><summary>ガントチャートをPDF・Excelに出力</summary><p className={styles.hint}>絞り込み中の案件・指定期間を出力します。折りたたんだ工程も含みます。お客様用には非公開工程・社内備考を含めません。Excelは開始日・終了日・進捗率を編集するとチャートが連動します。出力期間外の日程は表示されません。CS Worksへの自動同期はありません。</p><div className={styles.toolbar}>
    <label>出力開始日 <input aria-label="出力開始日" type="date" value={exportStart||(view==='gantt'?ganttStart:calendarDays[0])} onChange={e=>setExportStart(e.target.value)}/></label>
    <label>出力終了日 <input aria-label="出力終了日" type="date" value={exportEnd||(view==='gantt'?ganttDays.at(-1)!:calendarDays.at(-1)!)} onChange={e=>setExportEnd(e.target.value)}/></label>
    <label>用紙 <select aria-label="出力用紙" value={paper} onChange={e=>setPaper(e.target.value as 'a4'|'a3')}><option value="a4">A4横</option><option value="a3">A3横</option></select></label>
