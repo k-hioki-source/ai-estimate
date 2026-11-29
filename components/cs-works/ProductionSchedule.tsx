@@ -113,7 +113,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    <label>出力終了日 <input aria-label="出力終了日" type="date" value={exportEnd||(view==='gantt'?ganttDays.at(-1)!:calendarDays.at(-1)!)} onChange={e=>setExportEnd(e.target.value)}/></label>
    <label>用紙 <select aria-label="出力用紙" value={paper} onChange={e=>setPaper(e.target.value as 'a4'|'a3')}><option value="a4">A4横</option><option value="a3">A3横</option></select></label>
    <button disabled={exporting||!projects.length} onClick={()=>void exportFile('pdf')}>{exporting?'出力中…':'PDFを書き出す'}</button><button disabled={exporting||!projects.length} onClick={()=>void exportFile('xlsx')}>Excelを書き出す</button>
-  </div><p className={styles.hint}>期間は最大366日。PDFは日付と工程が読める大きさで複数ページに分割します。</p></details>
+  </div><p className={styles.hint}>期間は最大366日。PDFは表とチャートを横向き1ページに収めます。案件数・期間が多い場合は縮小されるため、A3または対象を絞った出力がおすすめです。</p></details>
   {data.admin&&<p className={styles.hint}>予定をドラッグして移動、両端の ‹ › で期間を変更できます。🔒 確約納期は移動できません。</p>}
   {view==='calendar'&&<div className={styles.calendarWrap}><div className={styles.calendar}>
    {['日','月','火','水','木','金','土'].map(d=><div key={d} className={styles.weekday}>{d}</div>)}
