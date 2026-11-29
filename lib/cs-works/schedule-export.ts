@@ -15,6 +15,12 @@ export function exportRows(projects:ScheduleProject[],options:ExportOptions):Exp
 const xml=(v:string)=>v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 const col=(n:number):string=>n<26?String.fromCharCode(65+n):col(Math.floor(n/26)-1)+String.fromCharCode(65+n%26);
 const excelDate=(s:string)=>dayNumber(s)+25569;
+function exportedStatus(r:ExportRow):string{
+ if(r.deadline)return '確約';
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ return r.percent>=100?'完了':r.end<today?'遅延':r.start>today?'予定':/お客様確認|確認待ち/.test(r.phase)?'確認待ち':r.status==='保留'?'保留':r.percent>0||r.status==='進行中'?'進行中':'未着手';
+
+}
 export function scheduleWorkbook(projects:ScheduleProject[],options:ExportOptions):Uint8Array{
  const rows=exportRows(projects,options);if(!rows.length)throw Error('選択した期間に出力する工程・納期がありません。');
  const days=Array.from({length:dayNumber(options.end)-dayNumber(options.start)+1},(_,i)=>addDays(options.start,i));
@@ -22,8 +28,6 @@ export function scheduleWorkbook(projects:ScheduleProject[],options:ExportOption
  const headers=['案件名',...(options.admin?['会社名']:[]),'工程','開始日','終了日','状態','進捗率'];
  const fixed=headers.length,startIndex=options.admin?3:2,percentIndex=options.admin?6:5;
  const startCol=col(startIndex),endCol=col(startIndex+1),statusCol=col(startIndex+2),percentCol=col(percentIndex),firstDayCol=col(fixed);
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const cachedStatus=(r:ExportRow)=>r.percent>=100?'完了':r.end<today?'遅延':r.start>today?'予定':/お客様確認|確認待ち/.test(r.phase)?'確認待ち':r.status==='保留'?'保留':r.percent>0||r.status==='進行中'?'進行中':'未着手';
  const colors=['2563EB','087F8C','D18A23','DC4C46','8A94A3'];
  const active=`AND(ISNUMBER($${startCol}4),ISNUMBER($${endCol}4),$${startCol}4<=$${endCol}4,${firstDayCol}$3>=$${startCol}4,${firstDayCol}$3<=$${endCol}4)`;
  const colorRules=[
@@ -44,7 +48,7 @@ export function scheduleWorkbook(projects:ScheduleProject[],options:ExportOption
  let sheet=`<row r="1" ht="24" customHeight="1">${cell(1,0,'CS Works 制作スケジュール',1)}</row><row r="2" ht="66" customHeight="1">${cell(2,0,`${options.start} ～ ${options.end} ／ ${options.admin?'社内用（非公開工程を含む）':'お客様用'} ／ 開始日・終了日・進捗率を編集するとチャートが連動（進捗は50%のように入力）。確約納期は開始日で変更。状態はプルダウン選択（進捗率とは別入力）。青=予定、青緑=進行中、橙=確認待ち・保留、灰=完了、赤=遅延・確約納期。CS Worksへの同期なし`)}</row>`;
  sheet+=`<row r="3">${headers.map((h,c)=>cell(3,c,h,1)).join('')}${days.map((d,i)=>cell(3,fixed+i,excelDate(d),4)).join('')}</row>`;
  rows.forEach((r,i)=>{
- const line=i+4,values=[groupStarts.has(i)?r.project:'',...(options.admin?[groupStarts.has(i)?r.company:'']:[]),r.phase,r.start,r.end,r.deadline?'確約':cachedStatus(r),r.deadline?'—':r.percent/100];
+ const line=i+4,values=[groupStarts.has(i)?r.project:'',...(options.admin?[groupStarts.has(i)?r.company:'']:[]),r.phase,r.start,r.end,r.deadline?'確約':exportedStatus(r),r.deadline?'—':r.percent/100];
 
  sheet+=`<row r="${line}" ht="30" customHeight="1">`+values.map((v,c)=>cell(line,c,c===startIndex||c===startIndex+1?excelDate(String(v)):v,c===startIndex||c===startIndex+1?2:c===percentIndex&&!r.deadline?3:0)).join('')+days.map((d,c)=>{
  const active=r.deadline?d===r.start:d>=r.start&&d<=r.end;const weekend=[0,6].includes(new Date(d+'T00:00:00Z').getUTCDay())||isJapaneseNationalHoliday(d);
@@ -67,44 +71,62 @@ export async function schedulePdf(projects:ScheduleProject[],options:ExportOptio
  const rows=exportRows(projects,options);if(!rows.length)throw Error('選択した期間に出力する工程・納期がありません。');
  const {jsPDF}=await import('jspdf');await document.fonts.ready;
  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:options.paper,compress:true});
- doc.setProperties({title:'CS Works 制作ガントチャート',subject:`${options.start} ～ ${options.end}`,creator:'CS Works'});
- const days=dayNumber(options.end)-dayNumber(options.start)+1,daysPerPage=options.paper==='a3'?42:28,rowsPerPage=options.paper==='a3'?24:16;
- const pageCount=Math.ceil(days/daysPerPage)*Math.ceil(rows.length/rowsPerPage);let page=0;
- if(pageCount>150)throw Error('PDFが150ページを超えます。対象案件または期間を絞ってください。');
- const canvas=document.createElement('canvas');canvas.width=options.paper==='a3'?2380:1684;canvas.height=options.paper==='a3'?1684:1190;
+ doc.setProperties({title:'CS Works 制作スケジュール',subject:`${options.start} ～ ${options.end}`,creator:'CS Works'});
+ const days=dayNumber(options.end)-dayNumber(options.start)+1;
+ const columns=[{title:'案件名',width:170},...(options.admin?[{title:'会社名',width:170}]:[]),{title:'工程',width:210},{title:'開始日',width:120},{title:'終了日',width:120},{title:'状態',width:100},{title:'進捗率',width:85}];
+ const left=columns.reduce((sum,c)=>sum+c.width,0),unit=42,rowHeight=56,top=150;
+ const width=left+Math.max(days*unit,420),height=top+rowHeight*(rows.length+1)+60;
+ const dayWidth=(width-left)/days;
+ const canvas=document.createElement('canvas');canvas.width=options.paper==='a3'?3368:2380;canvas.height=options.paper==='a3'?2380:1684;
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('PDF描画を開始できません。');
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+ const scale=Math.min((canvas.width-80)/width,(canvas.height-80)/height);
+ ctx.translate(40,40);ctx.scale(scale,scale);
  function text(value:string,x:number,y:number,max:number,font=18,fill='#18324d'){
-  ctx!.font=`${font}px "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif`;ctx!.fillStyle=fill;let v=value;
-  while(v.length&&ctx!.measureText(v).width>max)v=v.slice(0,-1);
-  if(v!==value){while(v.length&&ctx!.measureText(v+'…').width>max)v=v.slice(0,-1);v+='…';}ctx!.fillText(v,x,y);
+  ctx!.font=`${font}px "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif`;ctx!.fillStyle=fill;ctx!.fillText(value,x,y,max);
  }
- for(let offset=0;offset<days;offset+=daysPerPage){for(let rowOffset=0;rowOffset<rows.length;rowOffset+=rowsPerPage){
-  page++;if(page>1)doc.addPage();ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-  const pageStart=addDays(options.start,offset),count=Math.min(daysPerPage,days-offset),pageEnd=addDays(pageStart,count-1);
-  text('CS Works 制作ガントチャート',40,60,canvas.width-80,30);
-  text(`${pageStart} ～ ${pageEnd} ／ ${options.admin?'社内用（非公開工程を含む）':'お客様用'}`,40,98,canvas.width-80,20);
-  const left=canvas.width*.39,right=canvas.width-40,unit=(right-left)/count,top=150,rowHeight=(canvas.height-260)/(rowsPerPage+1);
-  ctx.fillStyle='#edf4f8';ctx.fillRect(40,top,canvas.width-80,rowHeight);
-  text('案件 ／ 工程・進捗',50,top+rowHeight*.65,left-60,18);
-  const visible=rows.slice(rowOffset,rowOffset+rowsPerPage);
-  for(let d=0;d<count;d++){
-   const date=addDays(pageStart,d),holiday=[0,6].includes(new Date(date+'T00:00:00Z').getUTCDay())||isJapaneseNationalHoliday(date);
-   if(holiday){ctx.fillStyle='#fff0e8';ctx.fillRect(left+d*unit,top,unit,rowHeight*(visible.length+1));}
-   text(String(Number(date.slice(5,7)))+'月',left+d*unit+3,top+rowHeight*.38,unit-4,12);
-   text(String(Number(date.slice(8))),left+d*unit+3,top+rowHeight*.78,unit-4,16);
-   ctx.strokeStyle='#dce5ef';ctx.beginPath();ctx.moveTo(left+d*unit,top);ctx.lineTo(left+d*unit,top+rowHeight*(visible.length+1));ctx.stroke();
+ function box(value:string,x:number,y:number,w:number,h:number){
+  ctx!.font='18px "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif';
+  const lines:string[]=[];let line='';
+  for(const c of value){if(line&&ctx!.measureText(line+c).width>w-14){lines.push(line);line='';}line+=c;}if(line)lines.push(line);
+  const size=Math.min(18,(h-10)/Math.max(1,lines.length)/1.3),step=size*1.3;
+  lines.forEach((v,i)=>text(v,x+7,y+(h-lines.length*step)/2+step*(i+1)-3,w-14,size));
+ }
+ ctx.fillStyle='#18324d';ctx.fillRect(0,0,width,42);
+ text('CS Works 制作スケジュール',10,29,width-20,24,'#fff');
+ text(`${options.start} ～ ${options.end} ／ ${options.admin?'社内用（非公開工程を含む）':'お客様用'} ／ 出力時点の予定・進捗`,0,78,width,18);
+ text('青：未着手・予定　青緑：進行中　橙：確認待ち・保留　灰：完了　赤：遅延・確約納期（◆）',0,113,width,18);
+ const bottom=top+rowHeight*(rows.length+1);
+ for(let d=0;d<days;d++){
+  const date=addDays(options.start,d);
+  if([0,6].includes(new Date(date+'T00:00:00Z').getUTCDay())||isJapaneseNationalHoliday(date)){ctx.fillStyle='#fff0e8';ctx.fillRect(left+d*dayWidth,top+rowHeight,dayWidth,rows.length*rowHeight);}
+ }
+ ctx.fillStyle='#18324d';ctx.fillRect(0,top,width,rowHeight);
+ let x=0;for(const c of columns){text(c.title,x+7,top+34,c.width-14,18,'#fff');x+=c.width;}
+ for(let d=0;d<days;d++){const date=addDays(options.start,d);text(`${Number(date.slice(5,7))}/${Number(date.slice(8))}`,left+d*dayWidth+3,top+34,dayWidth-6,16,'#fff');}
+ const line=(x1:number,y1:number,x2:number,y2:number)=>{ctx.strokeStyle='#cfd8e2';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();};
+ rows.forEach((r,i)=>{
+  const y=top+rowHeight*(i+1),status=exportedStatus(r);
+  const values=[r.project,...(options.admin?[r.company]:[]),r.phase,r.start,r.end,status,r.deadline?'—':`${r.percent}%`];
+  let x=0;values.forEach((v,c)=>{if(c>=(options.admin?2:1))box(v,x,y,columns[c].width,rowHeight);x+=columns[c].width;});
+  const start=Math.max(0,dayNumber(r.start)-dayNumber(options.start)),end=Math.min(days-1,dayNumber(r.end)-dayNumber(options.start));
+  if(end>=start){
+   ctx.fillStyle=status==='確約'||status==='遅延'?'#DC4C46':status==='完了'?'#8A94A3':status==='確認待ち'||status==='保留'?'#D18A23':status==='進行中'?'#087F8C':'#2563EB';
+   ctx.fillRect(left+start*dayWidth,y,(end-start+1)*dayWidth,rowHeight);
+   text(r.deadline?'◆':`${r.percent}%`,left+start*dayWidth+4,y+34,(end-start+1)*dayWidth-8,18,'#fff');
   }
-  visible.forEach((r,i)=>{
-   const y=top+rowHeight*(i+1);text(r.project,50,y+rowHeight*.38,left-70,16);
-   text(`${r.phase}${r.deadline?'':` ／ ${r.percent}%`}${options.admin&&!r.public?'（非公開）':''}`,50,y+rowHeight*.78,left-70,17);
-   const start=Math.max(0,dayNumber(r.start)-dayNumber(pageStart)),end=Math.min(count-1,dayNumber(r.end)-dayNumber(pageStart));
-   if(end>=start){ctx.fillStyle=r.deadline?'#b06020':'#087f8c';ctx.fillRect(left+start*unit+2,y+8,(end-start+1)*unit-4,rowHeight-16);if(r.deadline||(end-start+1)*unit>=55)text(r.deadline?'◆':`${r.percent}%`,left+start*unit+5,y+rowHeight*.65,(end-start+1)*unit-8,16,'#fff');}
-   ctx.strokeStyle='#dce5ef';ctx.beginPath();ctx.moveTo(40,y+rowHeight);ctx.lineTo(right,y+rowHeight);ctx.stroke();
-  });
-  text(`出力時点の予定・進捗 ／ 確約納期は◆で表示 ／ ${page} / ${pageCount}`,40,canvas.height-40,canvas.width-80,16);
-  doc.addImage(canvas.toDataURL('image/png'),'PNG',0,0,doc.internal.pageSize.getWidth(),doc.internal.pageSize.getHeight());
-  await new Promise<void>(resolve=>setTimeout(resolve,0));
- }}
+  line(columns.slice(0,options.admin?2:1).reduce((n,c)=>n+c.width,0),y+rowHeight,width,y+rowHeight);
+ });
+ // Merge project/company labels over each project's rows, as in the workbook.
+ for(let i=0;i<rows.length;){let end=i+1;while(end<rows.length&&rows[end].projectId===rows[i].projectId)end++;
+  const y=top+rowHeight*(i+1),h=(end-i)*rowHeight;
+  box(rows[i].project,0,y,columns[0].width,h);if(options.admin)box(rows[i].company,columns[0].width,y,columns[1].width,h);
+  line(0,y,width,y);i=end;
+ }
+ x=0;line(0,top,0,bottom);for(const c of columns){x+=c.width;line(x,top,x,bottom);}for(let d=1;d<=days;d++)line(left+d*dayWidth,top,left+d*dayWidth,bottom);
+ line(0,bottom,width,bottom);line(0,top+rowHeight,width,top+rowHeight);
+ text('CS Works ／ 制作スケジュール ／ 1 / 1',0,height-15,width,16);
+ doc.addImage(canvas.toDataURL('image/png'),'PNG',0,0,doc.internal.pageSize.getWidth(),doc.internal.pageSize.getHeight());
  return doc.output('blob');
 }
 export function downloadScheduleFile(data:Blob|Uint8Array,name:string){
