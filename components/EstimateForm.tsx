@@ -724,7 +724,13 @@ async function handleFormalQuoteRequest() {
     {/* ヘッダー（ロゴ） */}
     <div className="header">
       <a href="https://www.create-support.co.jp/" className="logoLink">
-        <img src="https://www.create-support.co.jp/public/titlelogo.png" alt="クリエイトサポート" />
+        {isLanding ? (
+          <span className="cswHeaderLogo">
+            <img src="/cs-works-header.webp" alt="CS Works by CREATE SUPPORT" width={151} height={41} />
+          </span>
+        ) : (
+          <img src="https://www.create-support.co.jp/public/titlelogo.png" alt="クリエイトサポート" />
+        )}
       </a>
   <HeaderLinks showEstimateExamples={showEstimateExamples} />
 

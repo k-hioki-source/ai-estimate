@@ -53,3 +53,25 @@
 .cswAnnouncementLabel{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:800;line-height:1.8;overflow-wrap:anywhere}.cswAnnouncementLabel span{color:var(--blue,#0878d9);font-size:12px;flex:none}
 .cswAnnouncementContent{min-width:0}.cswLanding .cswAnnouncement h2{font-size:18px;line-height:1.7;margin:0;font-weight:800;overflow-wrap:anywhere}.cswLanding .cswAnnouncement p{font-size:16px;line-height:1.9;margin:8px 0 0;color:#49616e;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:760px){.cswLanding .cswAnnouncement{grid-template-columns:1fr;gap:10px;padding:20px 18px;margin-top:22px}.cswLanding .cswAnnouncement h2{font-size:18px}}
+
+.cswHeaderLogo {
+  display: inline-block;
+  position: relative;
+  width: 199px;
+  aspect-ratio: 199 / 50;
+}
+
+.cswHeaderLogo img {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: auto;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 760px) {
+  .cswHeaderLogo {
+    width: 155px;
+  }
+}
