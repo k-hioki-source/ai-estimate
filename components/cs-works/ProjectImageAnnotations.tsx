@@ -3,10 +3,10 @@ import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEv
 import { emptyAnnotations, imagePoint, validateAnnotations, type AnnotationDocument, type AnnotationStroke, type ReviewFile, type SavedAnnotation } from '../../lib/cs-works/image-annotations';
 import { annotationRequest, markAnnotationDirty } from '../../lib/cs-works/image-annotations-client';
 
-type Props = { projectId: string; batchId: string; file: Pick<ReviewFile, 'id' | 'file_name'>; url: string; editable: boolean; saved?: SavedAnnotation; onClose: () => void; onSaved?: () => void };
+type Props = { projectId: string; batchId: string; file: Pick<ReviewFile, 'id' | 'file_name'>; url: string; editable: boolean; saved?: SavedAnnotation; onClose: () => void; onSaved?: () => void; saveDocument?: (version: number, document: AnnotationDocument) => Promise<{version:number}> };
 const buttonStyle = { width: 'auto', flex: '0 0 auto', border: '1px solid #94a3b8', borderRadius: 6, background: '#fff', color: '#0f172a', padding: '7px 10px', cursor: 'pointer' } as const;
 const newId = () => crypto.randomUUID();
-export default function ProjectImageAnnotations({ projectId, batchId, file, url, editable, saved, onClose, onSaved }: Props) {
+export default function ProjectImageAnnotations({ projectId, batchId, file, url, editable, saved, onClose, onSaved, saveDocument }: Props) {
   const [document, setDocument] = useState<AnnotationDocument>(() => saved?.document ?? emptyAnnotations());
   const [baseline, setBaseline] = useState(() => JSON.stringify(saved?.document ?? emptyAnnotations()));
   const [version, setVersion] = useState(saved?.version ?? 0);
@@ -68,8 +68,8 @@ export default function ProjectImageAnnotations({ projectId, batchId, file, url,
     if (!validateAnnotations(document)) { setError('コメントと線の内容を確認してください。'); return; }
     setSaving(true); setError(''); setNotice('');
     try {
-      const result = await annotationRequest<SavedAnnotation>(projectId, { action: 'save', batchId, fileId: file.id, version, document });
-      setVersion(result.version); setBaseline(JSON.stringify(document)); setNotice('下書きを保存しました。案件画面の「修正を依頼する」で送信してください。'); onSaved?.();
+      const result = saveDocument ? await saveDocument(version, document) : await annotationRequest<SavedAnnotation>(projectId, { action: 'save', batchId, fileId: file.id, version, document });
+      setVersion(result.version); setBaseline(JSON.stringify(document)); setNotice(saveDocument ? '赤入れを案件に保存しました。' : '下書きを保存しました。案件画面の「修正を依頼する」で送信してください。'); onSaved?.();
     } catch (e) { setError(e instanceof Error ? e.message : '保存に失敗しました。'); }
     finally { setSaving(false); }
   }

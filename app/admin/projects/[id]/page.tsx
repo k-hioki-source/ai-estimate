@@ -1,4 +1,5 @@
 'use client';
+import ProjectParticipants from '@/components/cs-works/ProjectParticipants';
 import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
 import { scheduleEnabled } from '../../../../lib/cs-works/schedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
@@ -840,6 +841,7 @@ export default function AdminPage() {
           案件一覧へ
         </button>
       </header>
+      {project && <ProjectParticipants key={project.id} projectId={project.id} />}
       {project && scheduleEnabled && (
         <details key={project.id} className="scheduleDisclosure">
           <summary>制作スケジュール・進捗を開く／閉じる</summary>
