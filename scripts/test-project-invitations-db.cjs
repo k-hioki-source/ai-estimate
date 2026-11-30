@@ -17,9 +17,12 @@ async function accept(hash='a'.repeat(64)){return (await q('select csworks_accep
  create schema storage;create table storage.objects(id uuid,bucket_id text,name text);alter table storage.objects enable row level security;grant usage on schema storage to authenticated;grant select,insert,delete on storage.objects to authenticated;create function storage.foldername(text) returns text[] language sql as $$select string_to_array($1,'/')$$;
  insert into auth.users values('${id(1)}','a@example.test',now()),('${id(2)}','b@example.test',now()),('${id(3)}','admin@example.test',now()),('${id(4)}','unconfirmed@example.test',null);
  insert into profiles(id,role,email) values('${id(1)}','customer','spoof@example.test'),('${id(2)}','customer','a@example.test'),('${id(3)}','customer','admin@example.test'),('${id(4)}','customer','unconfirmed@example.test');
- update profiles set role='admin' where id='${id(3)}';`);
+ update profiles set role='admin' where id='${id(3)}';
+ alter table auth.users add raw_user_meta_data jsonb;
+ alter table auth.users add is_sso_user boolean not null default false;
+ alter table auth.users add is_anonymous boolean not null default false;`);
  await ex(fs.readFileSync('scripts/fixtures/csworks-production-storage-policies.sql','utf8'));
- for(const file of ['20261026_image_annotations.sql','20261026140000_formal_quote_items.sql','20261027010000_illustration_workflow.sql','20261027020000_illustration_delivery.sql','20261101000000_project_access_hardening.sql','20261101010000_admin_project_invitations.sql'])await ex(fs.readFileSync('supabase/migrations/'+file,'utf8'));
+ for(const file of ['20261026_image_annotations.sql','20261026140000_formal_quote_items.sql','20261027010000_illustration_workflow.sql','20261027020000_illustration_delivery.sql','20261101000000_project_access_hardening.sql','20261101010000_admin_project_invitations.sql','20261129235734_invitation_registration_recovery.sql'])await ex(fs.readFileSync('supabase/migrations/'+file,'utf8'));
  await actor(1);
  await test('customer cannot create intake',()=>deny('select csworks_save_intake(null,0,$1::jsonb)',[JSON.stringify(fields)]));
  await test('customer cannot enumerate intake RPC',()=>deny('select csworks_list_intakes()'));
@@ -44,11 +47,40 @@ async function accept(hash='a'.repeat(64)){return (await q('select csworks_accep
  await test('tampered token rejected',async()=>assert.equal((await accept('f'.repeat(64))).error,'invalid_invitation'));
  await test('verified Auth email accepts regardless of profile email',async()=>{const r=await accept();assert.equal(r.projectId,i.project_id);const p=(await q('select * from projects where id=$1',[i.project_id]))[0];assert.equal(p.user_id,id(1));assert.equal(p.status,'quote_presented');assert.equal(p.quoted_amount,9000)});
  await test('accepted owner can read staged attachment; other customer cannot',async()=>{assert.equal((await q('select * from storage.objects where name=$1',[i.project_id+'/input.pdf'])).length,1);assert.equal((await q('select * from project_files where project_id=$1',[i.project_id])).length,1);await actor(2);assert.equal((await q('select * from storage.objects where name=$1',[i.project_id+'/input.pdf'])).length,0);await actor(1)});
- await test('one use: repeated acceptance denied and project count stays one',async()=>{assert.equal((await accept()).error,'invalid_invitation');assert.equal((await q('select * from projects where id=$1',[i.project_id])).length,1)});
+ await test('repeated acceptance returns owned project and project count stays one',async()=>{assert.equal((await accept()).projectId,i.project_id);assert.equal((await q('select * from projects where id=$1',[i.project_id])).length,1)});
  await test('customer cannot edit formal quote/identity',async()=>{await deny('update project_quotes set subtotal=1');await q('update projects set user_id=$1 where id=$2',[id(2),i.project_id]);assert.equal((await q('select user_id from projects where id=$1',[i.project_id]))[0].user_id,id(1))});
  let quote=(await q('select formal_quote_id from projects where id=$1',[i.project_id]))[0].formal_quote_id;
  await test('invitation is not order; explicit versioned order works',async()=>{assert.equal((await q('select * from project_orders where project_id=$1',[i.project_id])).length,0);await q('select csworks_order_quote($1,$2,$3)',[i.project_id,quote,id(101)]);const o=(await q('select * from project_orders where project_id=$1',[i.project_id]))[0];assert.equal(o.total_amount,9900);assert.equal(o.formal_quote_id,quote)});
  await test('new formal order cannot use old RPC first',async()=>{await actor(3);let next=await create();let inv=await issue(next,'c'.repeat(64));await finish(inv);await actor(1);await accept('c'.repeat(64));await deny('select order_project($1)',[next.project_id])});
+ await test('signup proof survives a new session and only a confirmed matching customer can resume',async()=>{
+  await actor(3);const next=await create({...fields,email:'new@example.test'});const inv=await issue(next,'9abc'.repeat(16));await finish(inv);await ex('reset role');
+  for (const [user,email] of [[id(5),'new@example.test'],[id(6),'wrong@example.test']]) {
+   await q("insert into auth.users(id,email,raw_user_meta_data) values($1,$2,jsonb_build_object('csworks_invitation_hash',$3::text,'company_name','test'))",[user,email,'9abc'.repeat(16)]);
+   assert.deepEqual((await q('select raw_user_meta_data from auth.users where id=$1',[user]))[0].raw_user_meta_data,{company_name:'test'});
+  }
+  await actor(6);assert.equal((await q('select csworks_resume_signup_invitation() r'))[0].r,null);
+  await actor(5);assert.equal((await q('select csworks_resume_signup_invitation() r'))[0].r.error,'email_confirmation_required');
+  await ex('reset role');await q('update auth.users set email_confirmed_at=now() where id=$1',[id(5)]);
+  await actor(5);assert.equal((await q('select csworks_resume_signup_invitation() r'))[0].r.projectId,next.project_id);
+  assert.equal((await q('select csworks_resume_signup_invitation() r'))[0].r,null);
+  assert.equal((await q('select * from projects where id=$1',[next.project_id])).length,1);
+  await actor(6);assert.equal((await q('select * from projects where id=$1',[next.project_id])).length,0);
+ });
+ await test('manual linking validates admin, invite and account and records the administrator',async()=>{
+  await actor(3);const next=await create();const inv=await issue(next,'8def'.repeat(16));
+  await q("select csworks_finish_invitation($1,'sent',null)",[inv.id]);
+  await actor(1);const sql='select csworks_admin_link_invitation($1,$2,$3) r';
+  await deny(sql,[next.id,inv.id,id(1)]);
+  await actor(3);
+  const listed=(await q('select csworks_list_intakes() r'))[0].r.find(x=>x.id===next.id);
+  assert.equal(listed.registered_customer.id,id(1));assert.equal(listed.registered_customer.confirmed,true);
+  assert.equal((await q(sql,[i.id,inv.id,id(1)]))[0].r.error,'invalid_invitation');
+  assert.equal((await q(sql,[next.id,inv.id,id(2)]))[0].r.error,'invalid_invitation');
+  assert.equal((await q(sql,[next.id,inv.id,id(1)]))[0].r.projectId,next.project_id);
+  assert.equal((await q(sql,[next.id,inv.id,id(1)]))[0].r.projectId,next.project_id);
+  assert.equal((await q('select csworks_list_intakes() r'))[0].r.find(x=>x.id===next.id).invitations[0].linked_by_admin,id(3));
+  await actor(1);
+ });
  await test('H01 foreign project path insert denied',()=>deny("insert into project_files(project_id,uploaded_by,file_name,storage_path,file_type) values($1,$2,'x.png',$3,'reference')",[i.project_id,id(1),id(11)+'/x.png']));
  await test('valid own project file metadata accepted',()=>q("insert into project_files(project_id,uploaded_by,file_name,storage_path,file_type) values($1,$2,'x.png',$3,'reference')",[i.project_id,id(1),i.project_id+'/x.png']));
  await test('H03 cannot forge system message',()=>deny("insert into project_messages(project_id,user_id,message,message_type,sender_type) values($1,$2,'fake','system','admin')",[i.project_id,id(1)]));

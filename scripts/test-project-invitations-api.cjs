@@ -3,7 +3,7 @@ const id='00000000-0000-4000-8000-000000000003';
 function load(options={}){
  const calls=[],sends=[];let verified=0;
  const env={CSWORKS_INVITATIONS_ENABLED:'true',NEXT_PUBLIC_CSWORKS_ACCESS_HARDENING:'true',NEXT_PUBLIC_CSWORKS_FORMAL_QUOTES:'true',NEXT_PUBLIC_SUPABASE_URL:'https://synthetic.invalid',NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'synthetic',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service',CSWORKS_APP_ORIGIN:'https://synthetic.invalid',...options.env};
- const db={auth:{getUser:async()=>{verified++;return {data:{user:options.invalid?null:{id}},error:options.invalid?{}:null}}},from:()=>({select:()=>({eq:()=>({single:async()=>({data:{role:options.customer?'customer':'admin',company_name:'試験会社<&>',title:'案件<&>',version:1}})})})}),rpc:async(name,args)=>{calls.push({name,args});if(options.error)return {error:{code:options.error}};if(name==='csworks_issue_invitation')return {data:{id,email:'a@example.test',contact_name:'A',expires_at:'2026-12-01T00:00:00Z'}};if(name==='csworks_accept_invitation')return {data:options.acceptError?{error:options.acceptError}:{projectId:id}};return {data:[]}}};
+ const db={auth:{getUser:async()=>{verified++;return {data:{user:options.invalid?null:{id,email_confirmed_at:options.unconfirmed?null:"2026-11-30"}},error:options.invalid?{}:null}}},from:()=>({select:()=>({eq:()=>({single:async()=>({data:{role:options.customer?'customer':'admin',company_name:'試験会社<&>',title:'案件<&>',version:1}})})})}),rpc:async(name,args)=>{calls.push({name,args});if(options.error)return {error:{code:options.error}};if(name==='csworks_issue_invitation')return {data:{id,email:'a@example.test',contact_name:'A',expires_at:'2026-12-01T00:00:00Z'}};if(name==='csworks_resume_signup_invitation'||name==='csworks_admin_link_invitation')return {data:{projectId:id}};if(name==='csworks_accept_invitation')return {data:options.acceptError?{error:options.acceptError}:{projectId:id}};return {data:[]}}};
  const req=n=>{if(n==='@supabase/supabase-js')return {createClient:()=>db};if(n==='next/server')return {NextResponse:{json:(body,opts)=>({body,...opts})}};if(n==='crypto')return crypto;if(n==='resend')return {Resend:class{emails={send:async(...a)=>{sends.push(a);return {data:{id:'synthetic-mail'}}}}}};return helper};
  const compile=path=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:req,process:{env},Buffer,URL,console,Date});return exports};
  const helper=compile('lib/cs-works/invitations-server.ts');const admin=compile('app/api/cs-works/intakes/route.ts'),accept=compile('app/api/cs-works/invitations/accept/route.ts');return {admin,accept,calls,sends,verified:()=>verified};
@@ -23,5 +23,18 @@ let passed=0;async function test(n,f){await f();console.log('PASS',n);passed++}
  await test('accept authenticates then hashes token; ignores injected owner or money',async()=>{const r=load();const token=crypto.randomBytes(32).toString('base64url');const result=await r.accept.POST(request({token,user_id:'evil',quoted_amount:1,status:'ordered'}));assert.equal(result.status,200);assert.deepEqual(Object.keys(r.calls[0].args),['p_hash']);assert.equal(r.verified(),1)});
  await test('accept missing/invalid tokens and rate limit',async()=>{assert.equal((await load().accept.POST(request({},false))).status,401);assert.equal((await load().accept.POST(request({token:'bad'}))).status,400);assert.equal((await load({acceptError:'rate_limited'}).accept.POST(request({token:'a'.repeat(43)}))).status,429)});
  await test('expired/mismatched token exposes no case-specific data',async()=>{const r=await load({acceptError:'invalid_invitation'}).accept.POST(request({token:'a'.repeat(43)}));assert.equal(r.status,403);assert.equal(r.body.projectId,undefined)});
+ await test('signup recovery uses authenticated identity and no supplied customer ID',async()=>{
+  const r=load();assert.equal((await r.accept.POST(request({resume:true,customerId:id}))).body.projectId,id);
+  assert.equal(r.calls[0].name,'csworks_resume_signup_invitation');
+  assert.equal(r.calls[0].args,undefined);
+  const unconfirmed=load({unconfirmed:true});assert.equal((await unconfirmed.accept.POST(request({resume:true}))).body.projectId,undefined);
+  assert.equal(unconfirmed.calls.length,0);
+ });
+ await test('manual link only calls the admin RPC with the selected IDs',async()=>{
+  const body={action:'link',id,invitationId:id,customerId:id,quoted_amount:1};
+  assert.equal((await load({customer:true}).admin.POST(request(body))).status,403);
+  const r=load();assert.equal((await r.admin.POST(request(body))).body.projectId,id);
+  assert.deepEqual(Object.keys(r.calls[0].args),['p_intake','p_invite','p_customer']);
+ });
  console.log(`${passed} API checks passed; no network/mail.`);
 })().catch(e=>{console.error(e);process.exit(1)});

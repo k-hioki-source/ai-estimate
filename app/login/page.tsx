@@ -5,6 +5,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 
+import { forgetInvitation, invitationRequest, invitationUIEnabled, pendingInvitation } from '@/lib/cs-works/invitations-client';
+
 export default function LoginPage() {
   const router = useRouter();
   const [returnTo, setReturnTo] = useState('/mypage');
@@ -29,15 +31,25 @@ export default function LoginPage() {
       password,
     });
 
-    setLoading(false);
-
     if (error) {
+      setLoading(false);
       setError(
         'ログインできませんでした。メールアドレスとパスワードをご確認ください。'
       );
       return;
     }
 
+    if (invitationUIEnabled && returnTo === '/mypage') {
+      try {
+        const resumed = await invitationRequest('/api/cs-works/invitations/accept', { resume: true });
+        if (resumed.projectId) {
+          forgetInvitation(pendingInvitation());
+          router.replace('/mypage/projects/' + resumed.projectId);
+          return;
+        }
+      } catch { /* Keep ordinary login available if invite recovery is unavailable. */ }
+      if (pendingInvitation()) { router.push('/invite'); return; }
+    }
     router.push(returnTo);
     router.refresh();
   }
