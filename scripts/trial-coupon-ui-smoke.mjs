@@ -35,7 +35,7 @@ try{
  await page.unroute('**/api/cs-works/trial-coupon?promotion=1');
  await page.route('**/api/cs-works/trial-coupon?promotion=1',r=>r.fulfill({status:200,contentType:'application/json',body:'{"active":false}'}));
  await page.goto(base,{waitUntil:'domcontentloaded'});
- await page.getByRole('heading',{name:'よくある質問',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'よくあるご質問',exact:true}).waitFor();
  assert.equal(await page.getByText('新規会員登録で、初回お試しクーポン（3,000円分）プレゼント',{exact:true}).count(),0,'disabled campaign does not advertise coupons');
  assert.equal((await fetch(base+'/api/cs-works/trial-coupon')).status,401,'coupon status requires authentication');
  assert.equal((await fetch(base+'/api/cs-works/trial-coupon?from=2026-11&to=2026-11')).status,401,'report requires authentication');

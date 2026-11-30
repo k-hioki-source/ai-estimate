@@ -7,13 +7,16 @@ import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 
 import { forgetInvitation, invitationRequest, invitationUIEnabled, pendingInvitation } from '@/lib/cs-works/invitations-client';
 
+import { isCsWorksDetailPath, productionConsultationPath } from '@/lib/cs-works/production-consultation';
+
 export default function LoginPage() {
   const router = useRouter();
   const [returnTo, setReturnTo] = useState('/mypage');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setReturnTo(['/', '/invite', '/mypage/shared-projects'].includes(params.get('returnTo') || '') ? params.get('returnTo')! : '/mypage');
+    const path = params.get('returnTo') || '';
+    setReturnTo(['/', '/invite', '/mypage/shared-projects', productionConsultationPath].includes(path) || isCsWorksDetailPath(path) ? path : '/mypage');
   }, []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -101,7 +104,7 @@ export default function LoginPage() {
         </p>
 
         <p className="authFoot">
-          初めての方は <Link href={returnTo === '/invite' ? '/signup?returnTo=/invite' : returnTo === '/' ? '/signup?returnTo=/' : '/signup'}>無料会員登録</Link>
+          初めての方は <Link href={['/', '/invite', productionConsultationPath].includes(returnTo) ? '/signup?returnTo=' + encodeURIComponent(returnTo) : '/signup'}>無料会員登録</Link>
         </p>
 
         <Link className="backLink" href="/">

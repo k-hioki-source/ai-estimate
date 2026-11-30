@@ -9,6 +9,12 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      production_consultation_blocks: {
+        Row: { user_id: string; blocked_at: string; blocked_by: string | null };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       profiles: {
         Row: {
           id: string;
@@ -221,7 +227,20 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      csworks_submit_production_consultation: {
+        Args: { p_request_id: string; p_subject: string; p_message: string };
+        Returns: { threadId: string; messageId: string };
+      };
+      csworks_review_production_consultation: {
+        Args: { p_thread_id: string; p_decision: 'converted' | 'spam' };
+        Returns: { projectId: string | null; messageId: string | null };
+      };
+      csworks_set_production_consultation_block: {
+        Args: { p_user_id: string; p_blocked: boolean };
+        Returns: undefined;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

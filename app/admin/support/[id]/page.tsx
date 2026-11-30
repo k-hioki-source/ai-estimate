@@ -6,6 +6,8 @@ import { useParams, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '../../../../lib/supabase/client';
 
+import { consultationStatus, productionReceptionPath, type ProductionConsultation } from '@/lib/cs-works/production-consultation';
+
 type Thread = {
   id: string;
   user_id: string;
@@ -13,6 +15,7 @@ type Thread = {
   status: 'open' | 'closed';
   created_at: string;
   updated_at: string;
+  production_consultations: ProductionConsultation | null;
   closed_at: string | null;
 };
 
@@ -63,6 +66,8 @@ export default function AdminSupportThreadPage() {
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const [blocked, setBlocked] = useState<boolean | null>(null);
   const [changingStatus, setChangingStatus] = useState(false);
   const [error, setError] = useState('');
 
@@ -71,7 +76,7 @@ export default function AdminSupportThreadPage() {
     const { data: u } = await supabase.auth.getUser();
 
     if (!u.user) {
-      router.replace('/login');
+      router.replace('/login?returnTo=' + encodeURIComponent('/admin/support/' + threadId));
       return;
     }
 
@@ -90,7 +95,7 @@ export default function AdminSupportThreadPage() {
 
     const { data: threadData, error: threadError } =
       await (supabase.from('support_threads' as any) as any)
-        .select('*')
+        .select('*, production_consultations(status,project_id)')
         .eq('id', threadId)
         .single();
 
@@ -101,7 +106,7 @@ export default function AdminSupportThreadPage() {
       return;
     }
 
-    const [{ data: messageData, error: messageError }, { data: customerData }] = await Promise.all([
+    const [{ data: messageData, error: messageError }, { data: customerData }, { data: block, error: blockError }] = await Promise.all([
       (supabase.from('support_messages' as any) as any)
         .select('*')
         .eq('thread_id', threadId)
@@ -110,8 +115,11 @@ export default function AdminSupportThreadPage() {
         .from('profiles')
         .select('company_name, department_name, contact_name, email')
         .eq('id', threadData.user_id)
-        .single()
+        .single(),
+      supabase.from('production_consultation_blocks').select('user_id')
+        .eq('user_id', threadData.user_id).maybeSingle(),
     ]);
+    setBlocked(blockError ? null : Boolean(block));
 
     if (messageError) {
       console.error(messageError);
@@ -295,6 +303,61 @@ export default function AdminSupportThreadPage() {
     setSending(false);
   }
 
+  async function review(decision: 'converted' | 'spam') {
+    if (!thread || changingStatus || sending) return;
+    if (!confirm(decision === 'converted'
+      ? 'このお客様の案件を作成しますか？以降のやり取りは案件ページで行えます。'
+      : '迷惑相談として処理し、このスレッドを終了しますか？')) return;
+    setChangingStatus(true);
+    setError('');
+    const db = getSupabaseBrowserClient();
+    setReviewNotice('');
+    const { data: result, error } = await db.rpc('csworks_review_production_consultation', {
+      p_thread_id: thread.id,
+      p_decision: decision,
+    });
+    if (error) {
+      await load();
+      setError('処理を完了できませんでした。現在の受付状況をご確認ください。');
+    } else {
+      await load();
+      if (result?.messageId) {
+        try {
+          const { data } = await db.auth.getSession();
+          const response = await fetch('/api/support/notify', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + data.session?.access_token,
+            },
+            body: JSON.stringify({ messageId: result.messageId }),
+          });
+          if (!response.ok) throw Error('Notification failed');
+          setReviewNotice('案件を作成し、通知メールを送信しました。');
+        } catch {
+          setReviewNotice('案件を作成しました。通知メールの送信結果は確認できませんでした。');
+        }
+      }
+    }
+    setChangingStatus(false);
+  }
+
+  async function changeBlock() {
+    if (!thread || blocked === null || changingStatus) return;
+    const next = !blocked;
+    if (!confirm(next ? 'このアカウントからの新規制作相談をブロックしますか？'
+      : 'このアカウントの新規制作相談ブロックを解除しますか？')) return;
+    setChangingStatus(true);
+    setError('');
+    const { error } = await getSupabaseBrowserClient().rpc('csworks_set_production_consultation_block', {
+      p_user_id: thread.user_id,
+      p_blocked: next,
+    });
+    if (error) setError('アカウントの受付制限を変更できませんでした。');
+    else setBlocked(next);
+    setChangingStatus(false);
+  }
+
   async function changeStatus(next: 'open' | 'closed') {
     if (!thread || changingStatus) return;
     setChangingStatus(true);
@@ -341,6 +404,8 @@ export default function AdminSupportThreadPage() {
     );
   }
 
+  const intake = thread.production_consultations;
+
   return (
     <main className="shell">
       <header className="header">
@@ -348,11 +413,11 @@ export default function AdminSupportThreadPage() {
           <div className="brand">CS Works ADMIN / SUPPORT</div>
           <h1>{thread.subject}</h1>
           <div className="meta">
-            <span className={`status ${thread.status}`}>{thread.status === 'open' ? '対応中' : '終了'}</span>
+            <span className={`status ${thread.status}`}>{intake ? consultationStatus[intake.status] : thread.status === 'open' ? '対応中' : '終了'}</span>
             <span>受付 {fmt(thread.created_at)}</span>
           </div>
         </div>
-        <Link className="backLink" href="/admin/support">← お問い合わせ一覧</Link>
+        <Link className="backLink" href={intake ? productionReceptionPath : "/admin/support"}>{intake ? "← 制作相談受付" : "← お問い合わせ一覧"}</Link>
       </header>
 
       <div className="layout">
@@ -386,7 +451,7 @@ export default function AdminSupportThreadPage() {
                 ))}
               </article>
             ))}
-            {error ? <div className="error">{error}</div> : null}
+            {error ? <div className="error" role="alert">{error}</div> : null}
             {!messages.length ? <div className="empty">メッセージはありません。</div> : null}
           </div>
 
@@ -402,7 +467,7 @@ export default function AdminSupportThreadPage() {
                   disabled={sending} onChange={chooseReplyFiles} />
               </label>
               {replyFiles.length ? <div className="fileNames">{replyFiles.map((file, i) => <div key={i}>📎 {file.name}</div>)}</div> : null}
-              {error ? <div className="error">{error}</div> : null}
+              {error ? <div className="error" role="alert">{error}</div> : null}
               <button className="primary" disabled={sending}>{sending ? '送信中…' : '返信を送信'}</button>
             </form>
           ) : (
@@ -420,12 +485,28 @@ export default function AdminSupportThreadPage() {
               <div><dt>担当者</dt><dd>{customer?.contact_name || '―'}</dd></div>
               <div><dt>メール</dt><dd>{customer?.email || '―'}</dd></div>
             </dl>
+            {blocked === null ? <p>アカウントの受付制限を取得できませんでした。</p> : <>
+              <p>新規制作相談の受付 {blocked ? 'ブロック中' : '受付可'}</p>
+              <button className="secondary" disabled={changingStatus} onClick={changeBlock}>
+                {blocked ? '受付ブロックを解除' : '新規制作相談をブロック'}
+              </button>
+            </>}
           </section>
 
           <section className="sideCard">
             <div className="brand">STATUS</div>
             <h2>対応状況</h2>
-            {thread.status === 'open' ? (
+            {intake ? (
+              <>
+                <p>{consultationStatus[intake.status]}</p>
+                {reviewNotice && <p role="status">{reviewNotice}</p>}
+                {intake.status === 'pending' && <>
+                  <button className="primary" disabled={changingStatus || sending} onClick={() => review('converted')}>案件化する</button>
+                  <button className="secondary danger" disabled={changingStatus || sending} onClick={() => review('spam')}>迷惑相談として処理</button>
+                </>}
+                {intake.project_id && <Link href={'/admin/projects/' + intake.project_id}>案件を開く</Link>}
+              </>
+            ) : thread.status === 'open' ? (
               <>
                 <p>対応が完了したら、この問い合わせを終了できます。</p>
                 <button className="secondary danger" disabled={changingStatus} onClick={() => changeStatus('closed')}>

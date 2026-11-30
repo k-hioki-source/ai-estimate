@@ -2,6 +2,7 @@ import 'server-only';
 import {createHash,randomBytes} from 'node:crypto';
 import {Resend} from 'resend';
 import {NextRequest} from 'next/server';
+import { notificationAddress, notificationFooter } from '@/lib/cs-works/notification-mail';
 import {adminClient} from './google-calendar-auth';
 export const token=()=>randomBytes(32).toString('base64url');
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -21,7 +22,7 @@ export async function sendConsultationMailQueue(id?:string){
   const {data:claimed,error:ce}=await db.from('consultation_mail_queue').update({state:'sending',attempts:job.attempts+1,locked_at:new Date().toISOString()}).eq('id',job.id).eq('state',job.state).eq('attempts',job.attempts).select('id').maybeSingle();if(ce)throw ce;if(!claimed)continue;
   try{
    if(!process.env.RESEND_API_KEY||!process.env.FROM_EMAIL)throw Error('メール設定を確認してください。');
-   const r=await new Resend(process.env.RESEND_API_KEY).emails.send({from:process.env.FROM_EMAIL,to:job.recipient,subject:job.subject,text:job.body},{idempotencyKey:'consultation-'+job.id});if(r.error)throw Error('メール送信失敗');
+   const r=await new Resend(process.env.RESEND_API_KEY).emails.send({...notificationAddress(process.env.FROM_EMAIL),to:job.recipient,subject:job.subject,text:job.body+'\n\n'+notificationFooter},{idempotencyKey:'consultation-'+job.id});if(r.error)throw Error('メール送信失敗');
    const {error:se}=await db.from('consultation_mail_queue').update({state:'sent',sent_at:new Date().toISOString()}).eq('id',job.id);if(se)throw se;sent++;
   }catch{await db.from('consultation_mail_queue').update({state:'failed'}).eq('id',job.id);}
  }

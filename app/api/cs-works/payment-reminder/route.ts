@@ -1,3 +1,4 @@
+import { notificationAddress, notificationFooter } from '@/lib/cs-works/notification-mail';
 import {sendTrialCouponMail} from '../../../../lib/cs-works/trial-coupon-mail';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
@@ -106,7 +107,7 @@ export async function GET(request: NextRequest) {
     const projectUrl = `https://estimate.create-support.co.jp/mypage/projects/${project.id}`;
 
     const customerResult = await resend.emails.send({
-      from,
+      ...notificationAddress(from),
       to: customerEmail,
       subject: `【CS Works】${dueDateJa}がお支払期限です（${project.project_code}）`,
       text: `${customerName} 様
@@ -143,6 +144,8 @@ https://estimate.create-support.co.jp/
 株式会社クリエイトサポート
 https://www.create-support.co.jp/
 ━━━━━━━━━━━━━━━━
+
+${notificationFooter}
 `,
     });
 
@@ -174,7 +177,7 @@ https://www.create-support.co.jp/
 
     const dueDateJa = formatJaDate(targetDate);
     const adminResult = await resend.emails.send({
-      from,
+      ...notificationAddress(from),
       to: toAdmin,
       subject: `【CS Works】${dueDateJa}の入金予定（${adminRows.length}件）`,
       text: `CS Worksから入金予定のお知らせです。
@@ -196,6 +199,8 @@ https://estimate.create-support.co.jp/admin
 CS Works
 https://estimate.create-support.co.jp/
 ━━━━━━━━━━━━━━━━
+
+${notificationFooter}
 `,
     });
 
@@ -320,7 +325,7 @@ export async function POST(request: NextRequest) {
   const adminUrl = `https://estimate.create-support.co.jp/admin/projects/${project.id}`;
 
   const customerResult = await resend.emails.send({
-    from,
+    ...notificationAddress(from),
     to: customerEmail,
     subject: `【CS Works／テスト】${dueDateJa}がお支払期限です（${project.project_code}）`,
     text: `${customerName} 様
@@ -354,6 +359,8 @@ ${projectUrl}
 CS Works｜イラスト・CG制作管理サービス
 https://estimate.create-support.co.jp/
 ━━━━━━━━━━━━━━━━
+
+${notificationFooter}
 `,
   });
 
@@ -366,7 +373,7 @@ https://estimate.create-support.co.jp/
   }
 
   const adminResult = await resend.emails.send({
-    from,
+    ...notificationAddress(from),
     to: toAdmin,
     subject: `【CS Works／テスト】入金予定のお知らせ（${project.project_code}）`,
     text: `※これはCS Worksの支払期限リマインダーのテスト送信です。
@@ -393,6 +400,8 @@ ${dueDateJa}
 
 管理画面：
 ${adminUrl}
+
+${notificationFooter}
 `,
   });
 

@@ -255,7 +255,7 @@ const [orderError, setOrderError] = useState('');
       const { data: userData } = await supabase.auth.getUser();
 
       if (!userData.user) {
-        router.replace('/login');
+        router.replace('/login?returnTo=' + encodeURIComponent(window.location.pathname));
         return;
       }
 

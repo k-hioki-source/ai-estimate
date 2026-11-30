@@ -1,6 +1,7 @@
 -- Coupon SQL regression tests, isolated fixture only.
 do $$ begin if current_database()<>'coupon_ci' then raise exception 'Fixture requires coupon_ci'; end if; end $$;
 begin;
+set local time zone 'Asia/Tokyo';
 update public.trial_coupon_settings set enabled=true,starts_at=clock_timestamp()-interval '1 day';
 create function pg_temp.assert_true(v boolean,label text) returns void language plpgsql as $$ begin if v is distinct from true then raise exception 'FAILED: %',label; end if;raise notice 'PASS: %',label;end $$;
 

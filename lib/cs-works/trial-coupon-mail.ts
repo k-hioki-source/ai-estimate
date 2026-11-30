@@ -1,3 +1,4 @@
+import { notificationAddress, notificationFooter } from './notification-mail';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { TRIAL_COUPON_COPY } from './trial-coupon.mjs';
@@ -14,9 +15,9 @@ export async function sendTrialCouponMail(userId?: string) {
  for(const row of (data ?? []) as {grant_id:string;email:string}[]) {
   try {
    const result=await new Resend(mailKey).emails.send({
-    from:process.env.FROM_EMAIL || 'onboarding@resend.dev',to:row.email,
+    ...notificationAddress(process.env.FROM_EMAIL),to:row.email,
     subject:'【CS Works】会員登録完了・初回お試しクーポンのご案内',
-    text:'CS Worksへの会員登録が完了しました。\n\n'+TRIAL_COUPON_COPY.granted+'\n\n'+TRIAL_COUPON_COPY.description+'\n\nマイページ\nhttps://estimate.create-support.co.jp/mypage\n\n株式会社クリエイトサポート'
+    text:'CS Worksへの会員登録が完了しました。\n\n'+TRIAL_COUPON_COPY.granted+'\n\n'+TRIAL_COUPON_COPY.description+'\n\nマイページ\nhttps://estimate.create-support.co.jp/mypage\n\n'+notificationFooter+'\n株式会社クリエイトサポート'
    },{idempotencyKey:'trial-coupon-'+row.grant_id});
    if(result.error) throw Error('Mail delivery failed');
    const marked=await db.from('trial_coupon_mail').update({sent_at:new Date().toISOString(),last_error:null}).eq('grant_id',row.grant_id);

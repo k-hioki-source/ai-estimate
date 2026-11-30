@@ -1,3 +1,4 @@
+import { notificationAddress, notificationFooter } from '@/lib/cs-works/notification-mail';
 import { createHash, randomBytes } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
    '下記のボタンから、招待メールが届いたメールアドレスで登録またはログインして、案件を受け取ってください。',
   ];
   const notes = '招待の承諾だけでは発注されません。心当たりがない場合は操作せず、このメールを破棄してください。';
-  const text = `${intake.company_name}\n${invite.contact_name} 様\n\n${paragraphs.slice(0, 2).join('\n\n')}\n\n案件名：${intake.title}\n\n${paragraphs.slice(2).join('\n\n')}\n\n【ご依頼案件を確認する】\n${url}\n\n※招待リンクの有効期限：${expires}\n\n${notes}\n\nご不明な点がございましたら、お気軽にお問い合わせください。\n\n株式会社クリエイトサポート\nCS Works イラスト制作管理サービス`;
+  const text = `${intake.company_name}\n${invite.contact_name} 様\n\n${paragraphs.slice(0, 2).join('\n\n')}\n\n案件名：${intake.title}\n\n${paragraphs.slice(2).join('\n\n')}\n\n【ご依頼案件を確認する】\n${url}\n\n※招待リンクの有効期限：${expires}\n\n${notes}\n\n${notificationFooter}\n\n株式会社クリエイトサポート\nCS Works イラスト制作管理サービス`;
   const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   const p = (value: string) => `<p style="margin:0 0 20px;">${escape(value)}</p>`;
   const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ご依頼案件の確認のご案内</title></head><body style="margin:0;padding:0;background:#f3f6fa;color:#243247;font-family:Arial,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif;font-size:16px;line-height:1.8;">
@@ -66,14 +67,14 @@ ${p(intake.company_name)}${p(invite.contact_name + ' 様')}${paragraphs.slice(0,
 ${paragraphs.slice(2).map(p).join('')}
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0;"><tr><td bgcolor="#1664b7" style="border-radius:6px;"><a href="${escape(url)}" style="display:inline-block;padding:14px 22px;color:#ffffff;text-decoration:none;font-weight:bold;">ご依頼案件を確認する</a></td></tr></table>
 ${p('※招待リンクの有効期限：' + expires)}<p style="font-size:13px;color:#52657b;">ボタンが表示されない場合は、以下のURLを開いてください。<br><a href="${escape(url)}" style="color:#1664b7;word-break:break-all;">${escape(url)}</a></p>
-<p style="font-size:13px;color:#52657b;">${escape(notes)}</p>${p('ご不明な点がございましたら、お気軽にお問い合わせください。')}
+<p style="font-size:13px;color:#52657b;">${escape(notes)}</p>${p(notificationFooter)}
 <p style="margin:24px 0 0;padding-top:20px;border-top:1px solid #dce4ee;">株式会社クリエイトサポート<br>CS Works イラスト制作管理サービス</p></td></tr></table></td></tr></table></body></html>`;
   if (mode === 'capture') {
    const { error } = await service.rpc('csworks_finish_invitation', { p_id: invite.id, p_state: 'captured', p_provider_id: null });
    return error ? failure() : reply({ captured: true, preview: { to: invite.email, subject, text, html, url } });
   }
   let state = 'unknown', providerId: string | null = null;
-  try { const r = await new Resend(process.env.RESEND_API_KEY).emails.send({ from: process.env.FROM_EMAIL!, to: invite.email, subject, text, html }, { idempotencyKey: 'csworks-invitation/' + invite.id }); state = r.error ? 'failed' : 'sent'; providerId = r.data?.id ?? null; } catch { state = 'unknown'; }
+  try { const r = await new Resend(process.env.RESEND_API_KEY).emails.send({ ...notificationAddress(process.env.FROM_EMAIL), to: invite.email, subject, text, html }, { idempotencyKey: 'csworks-invitation/' + invite.id }); state = r.error ? 'failed' : 'sent'; providerId = r.data?.id ?? null; } catch { state = 'unknown'; }
   const { error: finishError } = await service.rpc('csworks_finish_invitation', { p_id: invite.id, p_state: state, p_provider_id: providerId });
   if (finishError || state !== 'sent') return reply({ error: '送信結果を確定できません。履歴を確認し、連続で再送しないでください。' }, 502);
   return reply({ ok: true });
