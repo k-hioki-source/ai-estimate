@@ -13,7 +13,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setReturnTo(['/', '/invite'].includes(params.get('returnTo') || '') ? params.get('returnTo')! : '/mypage');
+    setReturnTo(['/', '/invite', '/mypage/shared-projects'].includes(params.get('returnTo') || '') ? params.get('returnTo')! : '/mypage');
   }, []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

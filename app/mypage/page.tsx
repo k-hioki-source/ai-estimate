@@ -160,6 +160,7 @@ export default function MyPage(){
        <nav className="sidebarNav" aria-label="マイページメニュー">
          <a href="#mypage-top" className="sidebarNavItem active">マイページTOP</a>
          <a href="#project-list" className="sidebarNavItem">プロジェクト</a>
+         <Link href="/mypage/shared-projects" className="sidebarNavItem">共有された案件</Link>
          <a href="#estimate-history" className="sidebarNavItem">見積り履歴</a>
          <Link href="/mypage/support" className="sidebarNavItem">メッセージ・相談</Link>
          {scheduleEnabled&&<Link href="/mypage/schedule" className="sidebarNavItem">制作スケジュール</Link>}<Link href="/mypage/consultations" className="sidebarNavItem">オンライン相談</Link>
@@ -175,6 +176,7 @@ export default function MyPage(){
      </aside>
      <div className="myPageMain" id="mypage-top"><TrialCouponAccount />
    <section className="welcomeCard"><span className="statusDot"/> ログイン中<h2>{profile.contact_name?`${profile.contact_name} 様`:'CS Worksへようこそ'}</h2><p>{user?.email}</p></section>
+   <p><Link href="/mypage/shared-projects">共有された案件・確認担当者の招待を見る →</Link></p>
    {actionItems.length>0?<section className="actionCenter"><div className="actionCenterHead"><div><div className="authBrand">ACTION</div><h2>お知らせ・要対応</h2><p>現在ご確認いただきたい内容をまとめています。</p></div><span className="actionCountBadge">{actionItems.length}件</span></div><div className="actionItems">{actionItems.map(item=><button type="button" key={item.key} className="actionItem" onClick={()=>router.push(item.href)}><span className={`actionIcon ${item.kind}`}>{item.kind==='message'||item.kind==='support'?'💬':item.kind==='quote'?'見積':item.kind==='review'?'確認':'納品'}</span><span className="actionText"><strong>{item.title}</strong><span>{item.projectCode}　{item.detail}</span></span><strong className="actionArrow">確認する →</strong></button>)}</div></section>:null}
 
    <div className="myPageGrid">
