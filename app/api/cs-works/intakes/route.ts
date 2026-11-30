@@ -21,6 +21,15 @@ export async function POST(req: NextRequest) {
    return error ? failure(error.code) : reply({ intake: data });
   }
   if (!uuid(b.id)) return reply({ error: '案件を指定してください。' }, 400);
+  if (b.action === 'link') {
+   if (!uuid(b.invitationId) || !uuid(b.customerId)) return reply({ error: '招待と顧客アカウントを指定してください。' }, 400);
+   const { data, error } = await a.db.rpc('csworks_admin_link_invitation', {
+    p_intake: b.id, p_invite: b.invitationId, p_customer: b.customerId,
+   });
+   if (error) return failure(error.code);
+   if (!data?.projectId) return reply({ error: '一致する認証済み会員と有効な送信済み招待を確認してください。' }, 409);
+   return reply(data);
+  }
   if (b.action === 'revoke') { const { error } = await a.db.rpc('csworks_revoke_invitation', { p_intake_id: b.id }); return error ? failure(error.code) : reply({ ok: true }); }
   if (b.action !== 'send' || !Number.isSafeInteger(b.version)) return reply({ error: '操作を確認してください。' }, 400);
   // Fail closed: real sending needs an explicit server setting. Default is disabled.
@@ -44,7 +53,7 @@ export async function POST(req: NextRequest) {
    'お問い合わせいただいた内容を案件として受け付けいたしました。',
    '弊社の専用システム「CS Works」では、ご依頼内容や進行状況、今後ご案内するお見積りをご確認いただけます。',
    '初めてご利用の方は、無料のアカウント登録をお願いいたします。登録済みの方は、ログインしてご確認ください。',
-   '下記のボタンから、招待メールが届いたメールアドレスで登録またはログインし、「案件を受け取る」を押してください。',
+   '下記のボタンから、招待メールが届いたメールアドレスで登録またはログインして、案件を受け取ってください。',
   ];
   const notes = '招待の承諾だけでは発注されません。心当たりがない場合は操作せず、このメールを破棄してください。';
   const text = `${intake.company_name}\n${invite.contact_name} 様\n\n${paragraphs.slice(0, 2).join('\n\n')}\n\n案件名：${intake.title}\n\n${paragraphs.slice(2).join('\n\n')}\n\n【ご依頼案件を確認する】\n${url}\n\n※招待リンクの有効期限：${expires}\n\n${notes}\n\nご不明な点がございましたら、お気軽にお問い合わせください。\n\n株式会社クリエイトサポート\nCS Works イラスト制作管理サービス`;

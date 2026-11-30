@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 
 import {trialCouponEnabled,useTrialCouponPromotion} from '../../lib/cs-works/trial-coupon-client';
+import {invitationUIEnabled,signupInvitationHash} from '../../lib/cs-works/invitations-client';
 import {TrialCouponSignupNote} from '../../components/cs-works/TrialCoupon';
 export default function SignupPage() {
   const promotionActive=useTrialCouponPromotion();
@@ -24,7 +25,11 @@ export default function SignupPage() {
     if(password!==confirm){setError('確認用パスワードが一致しません。');return;}
     setLoading(true); const supabase=getSupabaseBrowserClient();
     const redirectTo=`${window.location.origin}${returnTo}`;
-    const {error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:redirectTo,...(trialCouponEnabled?{data:{company_name:companyName.trim()}}:{})}}); setLoading(false);
+    const inviteHash = invitationUIEnabled && returnTo === '/invite' ? await signupInvitationHash().catch(() => undefined) : undefined;
+    const {error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:redirectTo,data:{
+      ...(trialCouponEnabled ? {company_name:companyName.trim()} : {}),
+      ...(inviteHash ? {csworks_invitation_hash:inviteHash} : {}),
+    }}}); setLoading(false);
     if(error){setError(error.message.includes('already')?'このメールアドレスはすでに登録されています。':'会員登録を完了できませんでした。入力内容をご確認ください。');return;}
     setDone(true);
   }
