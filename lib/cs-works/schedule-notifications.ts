@@ -1,4 +1,5 @@
 import 'server-only';
+import { notificationAddress, notificationFooter } from './notification-mail';
 import {Resend} from 'resend';
 import {adminClient} from '../google-calendar-auth';
 type PublicDate={id:string;name:string;start:string;end:string};
@@ -24,7 +25,7 @@ export async function sendScheduleNotifications(projectId?:string){
    const before=job.changes.before as PublicDate[],after=job.changes.after as PublicDate[];
    const lines=[...new Set([...before.map(p=>p.id),...after.map(p=>p.id)])].flatMap(id=>{const a=before.find(p=>p.id===id),b=after.find(p=>p.id===id);if(JSON.stringify(a)===JSON.stringify(b))return [];return [`${b?.name??a?.name}\n変更前：${a?`${a.start}～${a.end}`:'予定なし'}\n変更後：${b?`${b.start}～${b.end}`:'掲載終了'}`];});
    const origin=process.env.NEXT_PUBLIC_SITE_URL||'https://estimate.create-support.co.jp';
-   const result=await new Resend(apiKey).emails.send({from,to:customer.user.email,subject:`【CS Works】制作スケジュール更新｜${project.title}`,text:`${project.title} の制作スケジュールを更新しました。\n\n${lines.join('\n\n')}\n\n詳細：${origin}/mypage/projects/${job.project_id}\n\n株式会社クリエイトサポート`},{idempotencyKey:'schedule-'+job.id});
+   const result=await new Resend(apiKey).emails.send({...notificationAddress(from),to:customer.user.email,subject:`【CS Works】制作スケジュール更新｜${project.title}`,text:`${project.title} の制作スケジュールを更新しました。\n\n${lines.join('\n\n')}\n\n詳細：${origin}/mypage/projects/${job.project_id}\n\n${notificationFooter}\n株式会社クリエイトサポート`},{idempotencyKey:'schedule-'+job.id});
    if(result.error)throw Error('Mail send failed');
    const {error:se}=await db.from('project_schedule_notifications').update({state:'sent',sent_at:new Date().toISOString()}).eq('id',job.id);if(se)throw se;sent++;
   }catch{await db.from('project_schedule_notifications').update({state:'failed'}).eq('id',job.id);}

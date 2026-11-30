@@ -1,3 +1,4 @@
+import { productionConsultationPath } from '@/lib/cs-works/production-consultation';
 import {rescheduleConsultation} from '../../../../lib/consultation-reschedule';
 import {NextRequest,NextResponse} from 'next/server';
 import {adminClient} from '../../../../lib/google-calendar-auth';
@@ -9,16 +10,9 @@ const tokyo=(time:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo
 export async function POST(req:NextRequest){
  if(!publicBookingEnabled)return json({error:'Not found'},404);
  try{
-  const b=await limitedBody(req);const db=adminClient();
-  if(b.action==='request'){
-   if(typeof b.email!=='string'||!/^\S+@\S+\.\S+$/.test(b.email)||b.email.length>254||typeof b.company!=='string'||!b.company.trim()||b.company.length>200||typeof b.name!=='string'||!b.name.trim()||b.name.length>100||typeof b.notes!=='string'||!b.notes.trim()||b.notes.length>2000||b.website)return json({error:'会社名・担当者名・メール・相談内容を確認してください。'},400);
-   await throttle(req,b.email);
-   const start=Date.parse(String(b.start)),end=start+1800000;
-   if(!Number.isFinite(start)||start<Date.now()+86400000||start>Date.now()+60*86400000||!(await allowedConsultationTime(tokyo(start),start,end)))return json({error:'予約できない日時です。'},400);
-   const secret=token();const {data:r,error}=await db.from('consultation_requests').insert({token_hash:hash(secret),email:b.email.trim().toLowerCase(),company_name:b.company.trim(),contact_name:b.name.trim(),notes:b.notes.trim(),starts_at:new Date(start).toISOString(),ends_at:new Date(end).toISOString()}).select('id').single();if(error)throw error;
-   const mail=await queueConsultationMail(b.email,'【CS Works】オンライン相談のメールアドレス確認',`以下のリンクから内容を確認し、予約を確定してください。リンクの有効期限は1時間です。\nこの時点では予約は確定していません。\n\n${bookingOrigin()}/consultations#verify=${r.id}.${secret}`);
-   return json({ok:true,preview:mail.preview});
-  }
+  const b=await limitedBody(req);
+  if(b.action==='request')return json({error:'新規の制作相談はCS Worksにログインして送信してください。',consultationPath:productionConsultationPath},410);
+  const db=adminClient();
   await throttle(req);
   if(b.action==='verify'){
    if(typeof b.token!=='string'||b.token.length>100)return json({error:'確認リンクが不正です。'},400);

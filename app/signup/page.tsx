@@ -7,13 +7,15 @@ import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 import {trialCouponEnabled,useTrialCouponPromotion} from '../../lib/cs-works/trial-coupon-client';
 import {invitationUIEnabled,signupInvitationHash} from '../../lib/cs-works/invitations-client';
 import {TrialCouponSignupNote} from '../../components/cs-works/TrialCoupon';
+import { productionConsultationPath } from '@/lib/cs-works/production-consultation';
+
 export default function SignupPage() {
   const promotionActive=useTrialCouponPromotion();
   const [returnTo, setReturnTo] = useState('/mypage');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setReturnTo(['/', '/invite'].includes(params.get('returnTo') || '') ? params.get('returnTo')! : '/mypage');
+    setReturnTo(['/', '/invite', productionConsultationPath].includes(params.get('returnTo') || '') ? params.get('returnTo')! : '/mypage');
   }, []);
   const [companyName,setCompanyName]=useState('');
   const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [confirm,setConfirm]=useState('');
@@ -33,7 +35,7 @@ export default function SignupPage() {
     if(error){setError(error.message.includes('already')?'このメールアドレスはすでに登録されています。':'会員登録を完了できませんでした。入力内容をご確認ください。');return;}
     setDone(true);
   }
-  if(done) return <main className="authPage"><section className="authCard"><div className="authBrand">CS Works</div><h1>確認メールを送信しました</h1><p className="authLead"><strong>{email}</strong> 宛に確認メールを送りました。メール内のリンクをクリックすると登録が完了します。</p><Link className="primaryButton authButtonLink" href={returnTo === '/invite' ? '/login?returnTo=/invite' : returnTo === '/' ? '/login?returnTo=/' : '/login'}>ログイン画面へ</Link><Link className="backLink" href="/">← AI概算見積りへ戻る</Link></section></main>;
+  if(done) return <main className="authPage"><section className="authCard"><div className="authBrand">CS Works</div><h1>確認メールを送信しました</h1><p className="authLead"><strong>{email}</strong> 宛に確認メールを送りました。メール内のリンクをクリックすると登録が完了します。</p><Link className="primaryButton authButtonLink" href={returnTo === '/mypage' ? '/login' : '/login?returnTo=' + encodeURIComponent(returnTo)}>ログイン画面へ</Link><Link className="backLink" href="/">← AI概算見積りへ戻る</Link></section></main>;
   return <main className="authPage"><section className="authCard"><div className="authBrand">CS Works</div><h1>無料会員登録</h1><p className="muted">{returnTo === '/' ? '作成した概算見積りは一時的に保持されています。登録完了後、見積り画面に戻ってMy Pageへ保存できます。' : '事業者向けの無料アカウントを作成します。'}</p>
     {promotionActive&&<TrialCouponSignupNote />}
     <form onSubmit={handleSubmit} className="authForm">
@@ -42,5 +44,5 @@ export default function SignupPage() {
       <div><label>パスワード</label><input type="password" autoComplete="new-password" required minLength={8} value={password} onChange={e=>setPassword(e.target.value)} /><div className="fieldHint">8文字以上</div></div>
       <div><label>パスワード（確認）</label><input type="password" autoComplete="new-password" required value={confirm} onChange={e=>setConfirm(e.target.value)} /></div>
       {error&&<div className="errorBox">{error}</div>}<button className="primaryButton" disabled={loading}>{loading?'登録中…':'無料会員登録'}</button>
-    </form><p className="authFoot">すでに会員の方は <Link href={returnTo === "/invite" ? "/login?returnTo=/invite" : "/login"}>ログイン</Link></p><Link className="backLink" href="/">← AI概算見積りへ戻る</Link></section></main>;
+    </form><p className="authFoot">すでに会員の方は <Link href={returnTo === '/mypage' ? '/login' : '/login?returnTo=' + encodeURIComponent(returnTo)}>ログイン</Link></p><Link className="backLink" href="/">← AI概算見積りへ戻る</Link></section></main>;
 }

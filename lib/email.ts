@@ -1,3 +1,5 @@
+import { productionConsultationPath } from '@/lib/cs-works/production-consultation';
+import { notificationAddress, notificationFooter } from '@/lib/cs-works/notification-mail';
 import { Resend } from 'resend';
 
 export type NotificationPayload = {
@@ -111,7 +113,7 @@ export async function sendNotificationEmail(payload: NotificationPayload) {
   // ■① 管理者宛メール
   // =========================
   const adminResult = await resend.emails.send({
-    from,
+    ...notificationAddress(from),
     to: toAdmin,
     subject: isFormal
       ? `【正式見積り依頼】${payload.totalPrice?.toLocaleString() ?? ''}円 / 新規送信`
@@ -191,7 +193,7 @@ ${JSON.stringify(aiEstimateData, null, 2)}
     });
 
     finalAdminResult = await resend.emails.send({
-      from,
+      ...notificationAddress(from),
       to: toAdmin,
       subject: isFormal
         ? `【正式見積り依頼】${payload.totalPrice?.toLocaleString() ?? ''}円 / 新規送信`
@@ -279,7 +281,7 @@ ${JSON.stringify(aiEstimateData, null, 2)}
   // =========================
   if (payload.email) {
     const customerResult = await resend.emails.send({
-      from,
+      ...notificationAddress(from),
       to: payload.email,
       subject: isFormal
         ? '【自動返信】正式見積りのご依頼を受け付けました'
@@ -320,23 +322,16 @@ ${payload.notes || '未入力'}
 ${isFormal
   ? `担当者が内容を確認のうえ、正式なお見積りをご案内いたします。
 通常1営業日以内を目安にご連絡いたします。`
-  : `ご予算調整や仕様相談だけでも歓迎しております。
-
-「この内容だと実際いくらになる？」
-「こうすると安くなる？」
-「写真だけでも依頼できる？」
-
-といったご相談もお気軽にご返信ください。
-
-イラスト相談・正式見積りはこちら
-https://www.create-support.co.jp/contact/`
+  : `ご予算や制作仕様については、CS Worksからご相談いただけます。`
 }
+
+CS Worksでイラスト制作を相談する
+${new URL(productionConsultationPath, process.env.CSWORKS_APP_ORIGIN || 'https://estimate.create-support.co.jp').href}
+
+${notificationFooter}
 
 ────────────────
 株式会社クリエイトサポート
-担当：日置 勝己
-Mail：k-hioki@create-support.co.jp
-Mobile：090-2943-2763
 https://www.create-support.co.jp/
 ────────────────
 `,
@@ -545,10 +540,10 @@ https://www.create-support.co.jp/
 `;
 
     const result = await resend.emails.send({
-      from,
+      ...notificationAddress(from),
       to: payload.customerEmail,
       subject,
-      text,
+      text: text + "\n" + notificationFooter,
     });
 
     if (result.error) {
@@ -566,8 +561,9 @@ https://www.create-support.co.jp/
   const isInvoiceRequested = payload.type === 'invoice_requested';
   const isProjectDeclined = payload.type === 'project_declined';
 
+  const projectPageUrl = payload.projectId ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}` : 'https://estimate.create-support.co.jp/admin';
   const result = await resend.emails.send({
-    from,
+    ...notificationAddress(from),
     to: toAdmin,
     subject: isQuoteRequested
       ? `【CS Works】正式見積り依頼が届きました（${payload.projectCode}）`
@@ -584,7 +580,7 @@ https://www.create-support.co.jp/
                 : payload.type === 'approved'
                   ? `【CS Works】お客様から承認されました（${payload.projectCode}）`
                   : `【CS Works】修正依頼がありました（${payload.projectCode}）`,
-    text: isQuoteRequested
+    text: (isQuoteRequested
       ? `CS Worksで正式見積り依頼が届きました。
 
 ■案件
@@ -598,9 +594,7 @@ ${payload.customerEmail || '-'}
 
 正式見積りの作成・提示をお願いします。
 
-${payload.projectId
-  ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}`
-  : 'https://estimate.create-support.co.jp/admin'}
+${projectPageUrl}
 `
       : isOrder
         ? `CS Worksから正式発注がありました。
@@ -622,7 +616,7 @@ ${payload.confirmedDeadline || '-'}
 
 管理画面で案件をご確認ください。
 
-https://estimate.create-support.co.jp/admin
+${projectPageUrl}
 `
       : isMaterialUploaded
         ? `CS Worksでお客様から制作資料が追加されました。
@@ -641,9 +635,7 @@ ${payload.message || '-'}
 
 管理画面で制作資料をご確認ください。
 
-${payload.projectId
-  ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}`
-  : 'https://estimate.create-support.co.jp/admin'}
+${projectPageUrl}
 `
       : isCustomerMessage
         ? `CS Worksでお客様からメッセージが届きました。
@@ -658,9 +650,7 @@ ${payload.customerName || '-'}
 ${payload.message || '-'}
 
 返信・詳細確認：
-${payload.projectId
-  ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}`
-  : 'https://estimate.create-support.co.jp/admin'}
+${projectPageUrl}
 `
       : isInvoiceRequested
         ? `CS Worksで請求書発行依頼が届きました。
@@ -673,9 +663,7 @@ ${payload.customerName || '-'}
 
 請求書の発行をお願いします。
 
-${payload.projectId
-  ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}`
-  : 'https://estimate.create-support.co.jp/admin'}
+${projectPageUrl}
 `
       : isProjectDeclined
         ? `CS Worksでお客様が正式見積り後の発注を見送りました。
@@ -691,9 +679,7 @@ ${payload.customerEmail || '-'}
 
 正式見積り・案件内容は履歴として保存されています。
 
-${payload.projectId
-  ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}`
-  : 'https://estimate.create-support.co.jp/admin'}
+${projectPageUrl}
 `
       : payload.type === 'approved'
         ? `CS Worksでお客様から制作内容の承認がありました。
@@ -713,9 +699,7 @@ ${payload.message || '確認内容を承認しました。'}
 制作内容が承認されました。
 最終納品の準備を進めてください。
 
-${payload.projectId
-  ? `https://estimate.create-support.co.jp/admin/projects/${payload.projectId}`
-  : 'https://estimate.create-support.co.jp/admin'}
+${projectPageUrl}
 `
         : `CS Worksから修正依頼がありました。
 
@@ -733,8 +717,8 @@ ${payload.message || '-'}
 
 管理画面で内容をご確認ください。
 
-https://estimate.create-support.co.jp/admin
-`,
+${projectPageUrl}
+`) + '\n' + notificationFooter,
   });
 
   if (result.error) {
@@ -753,6 +737,8 @@ export type SupportMailPayload = {
   type: 'new_inquiry' | 'customer_reply' | 'admin_reply';
   threadId: string;
   subject: string;
+  productionConsultation?: boolean;
+  projectId?: string | null;
   message: string;
   customerName?: string;
   customerEmail?: string;
@@ -773,16 +759,23 @@ export async function sendSupportEmail(payload: SupportMailPayload) {
     return { ok: false, error: 'Customer email is missing' };
   }
   const to = isAdminReply ? payload.customerEmail! : toAdmin;
-  const detailUrl = `https://estimate.create-support.co.jp/${isAdminReply ? 'mypage' : 'admin'}/support/${encodeURIComponent(payload.threadId)}`;
-  const mailSubject = payload.type === 'new_inquiry'
-    ? `【CS Works】新しいお問い合わせ：${payload.subject}`
+  const site = process.env.CSWORKS_APP_ORIGIN || 'https://estimate.create-support.co.jp';
+  const audience = isAdminReply ? 'mypage' : 'admin';
+  const detailUrl = isAdminReply && payload.projectId
+    ? new URL(`/mypage/projects/${encodeURIComponent(payload.projectId)}`, site).href
+    : new URL(`/${audience}/support/${encodeURIComponent(payload.threadId)}`, site).href;
+  const label = payload.productionConsultation ? '制作相談' : 'お問い合わせ';
+  const mailSubject = payload.projectId && isAdminReply
+    ? `【CS Works】制作相談を案件として受け付けました：${payload.subject}`
+    : payload.type === 'new_inquiry'
+    ? `【CS Works】新しい${label}：${payload.subject}`
     : payload.type === 'customer_reply'
-      ? `【CS Works】お問い合わせに返信がありました：${payload.subject}`
+      ? `【CS Works】${label}に返信がありました：${payload.subject}`
       : `【CS Works】運営から返信が届きました：${payload.subject}`;
   const body = [
-    isAdminReply ? `${payload.customerName || 'お客様'} 様` : 'CS Worksにお問い合わせが届きました。',
+    isAdminReply ? `${payload.customerName || 'お客様'} 様` : `CS Worksに${label}が届きました。`,
     '',
-    isAdminReply ? '株式会社クリエイトサポートからお問い合わせへの返信が届きました。' : '',
+    isAdminReply ? `株式会社クリエイトサポートから${label}への連絡が届きました。` : '',
     `■件名：${payload.subject}`,
     ...(!isAdminReply ? [`■お客様：${payload.customerName || '―'}`, `■メール：${payload.customerEmail || '―'}`] : []),
     '',
@@ -794,12 +787,12 @@ export async function sendSupportEmail(payload: SupportMailPayload) {
     '■詳細・返信はこちら（ログインが必要です）',
     detailUrl,
     '',
-    '※このメールは通知専用です。添付ファイルはメールには含まれません。',
+    notificationFooter,
     '株式会社クリエイトサポート / CS Works',
   ].filter((line, index, arr) => !(line === '' && arr[index - 1] === '')).join('\n');
 
   try {
-    const result = await new Resend(apiKey).emails.send({ from, to, subject: mailSubject, text: body });
+    const result = await new Resend(apiKey).emails.send({ ...notificationAddress(from), to, subject: mailSubject, text: body });
     if (result.error) {
       console.error('CS Works support mail send failed:', result.error);
       return { ok: false, error: result.error };

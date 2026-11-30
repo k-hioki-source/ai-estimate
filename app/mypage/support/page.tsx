@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '../../../lib/supabase/client';
+
+import { productionConsultationPath } from '@/lib/cs-works/production-consultation';
 
 type SupportThread = {
   id: string;
@@ -28,6 +30,8 @@ export default function SupportPage() {
   const [threads, setThreads] = useState<SupportThread[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [production, setProduction] = useState(false);
+  const requestId = useRef<string | null>(null);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [error, setError] = useState('');
@@ -36,10 +40,12 @@ export default function SupportPage() {
 
   useEffect(() => {
     (async () => {
+      const isProduction = new URLSearchParams(window.location.search).get('production') === '1';
+      setProduction(isProduction);
       const supabase = getSupabaseBrowserClient();
       const { data: u } = await supabase.auth.getUser();
       if (!u.user) {
-        router.replace('/login');
+        router.replace(isProduction ? '/login?returnTo=' + encodeURIComponent(productionConsultationPath) : '/login');
         return;
       }
       setUser(u.user);
@@ -110,35 +116,51 @@ export default function SupportPage() {
     setUploadStatus('');
     const supabase = getSupabaseBrowserClient();
 
-    const { data: thread, error: threadError } =
-      await (supabase.from('support_threads' as any) as any)
-        .insert({ user_id: user.id, subject: cleanSubject, status: 'open' })
-        .select('id')
-        .single();
+    let threadId: string;
+    let messageId: string;
+    if (production) {
+      requestId.current ??= crypto.randomUUID();
+      const { data, error: submitError } = await supabase.rpc('csworks_submit_production_consultation', {
+        p_request_id: requestId.current,
+        p_subject: cleanSubject,
+        p_message: cleanBody,
+      });
+      if (submitError || !data) {
+        setError(submitError?.code === 'P0403' ? 'このアカウントからは新規制作相談を送信できません。'
+          : submitError?.code === '42501' ? 'メールアドレスの認証を完了してから送信してください。'
+          : '制作相談を送信できませんでした。時間をおいて再度お試しください。');
+        setSending(false);
+        return;
+      }
+      ({ threadId, messageId } = data);
+    } else {
+      const { data: thread, error: threadError } =
+        await (supabase.from('support_threads' as any) as any)
+          .insert({ user_id: user.id, subject: cleanSubject, status: 'open' })
+          .select('id')
+          .single();
 
-    if (threadError || !thread) {
-      console.error(threadError);
-      setError('お問い合わせを作成できませんでした。');
-      setSending(false);
-      return;
-    }
+      if (threadError || !thread) {
+        console.error(threadError);
+        setError('お問い合わせを作成できませんでした。');
+        setSending(false);
+        return;
+      }
 
-    const { data: savedMessage, error: messageError } =
-      await (supabase.from('support_messages' as any) as any)
-        .insert({
-          thread_id: thread.id,
-          user_id: user.id,
-          sender_type: 'customer',
-          message: cleanBody
-        })
-        .select('id')
-        .single();
+      const { data: savedMessage, error: messageError } =
+        await (supabase.from('support_messages' as any) as any)
+          .insert({ thread_id: thread.id, user_id: user.id, sender_type: 'customer', message: cleanBody })
+          .select('id')
+          .single();
 
-    if (messageError || !savedMessage) {
-      console.error(messageError);
-      setError('お問い合わせ本文を送信できませんでした。');
-      setSending(false);
-      return;
+      if (messageError || !savedMessage) {
+        console.error(messageError);
+        setError('お問い合わせ本文を送信できませんでした。');
+        setSending(false);
+        return;
+      }
+      threadId = thread.id;
+      messageId = savedMessage.id;
     }
 
     // メッセージ保存後に通知します。通知失敗は問い合わせ送信の成否に影響させません。
@@ -157,7 +179,7 @@ export default function SupportPage() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({ messageId: savedMessage.id }),
+          body: JSON.stringify({ messageId: messageId }),
         });
         if (!response.ok) {
           console.error('Support notification failed:', response.status, await response.text());
@@ -173,7 +195,7 @@ export default function SupportPage() {
       const file = files[i];
       setUploadStatus(`添付ファイルを保存中（${i + 1}/${files.length}）`);
       const extension = file.name.split('.').pop()?.toLowerCase() || 'bin';
-      const storagePath = `${user.id}/${thread.id}/${savedMessage.id}/${crypto.randomUUID()}.${extension}`;
+      const storagePath = `${user.id}/${threadId}/${messageId}/${crypto.randomUUID()}.${extension}`;
       const { error: uploadError } = await supabase.storage
         .from('support-attachments')
         .upload(storagePath, file, { upsert: false, contentType: 'application/octet-stream' });
@@ -181,23 +203,23 @@ export default function SupportPage() {
         console.error(uploadError);
         window.alert(`お問い合わせ本文は送信されましたが、「${file.name}」の添付に失敗しました。詳細画面でご確認ください。`);
         await notifyAdmin();
-        router.push(`/mypage/support/${thread.id}`);
+        router.push(`/mypage/support/${threadId}`);
         return;
       }
       const { error: attachmentError } = await (supabase.from('support_attachments' as any) as any)
-        .insert({ thread_id: thread.id, message_id: savedMessage.id, user_id: user.id,
+        .insert({ thread_id: threadId, message_id: messageId, user_id: user.id,
           file_name: file.name, storage_path: storagePath, file_size: file.size });
       if (attachmentError) {
         console.error(attachmentError);
         await supabase.storage.from('support-attachments').remove([storagePath]);
         window.alert(`お問い合わせ本文は送信されましたが、「${file.name}」の添付登録に失敗しました。詳細画面でご確認ください。`);
         await notifyAdmin();
-        router.push(`/mypage/support/${thread.id}`);
+        router.push(`/mypage/support/${threadId}`);
         return;
       }
     }
     await notifyAdmin();
-    router.push(`/mypage/support/${thread.id}`);
+    router.push(`/mypage/support/${threadId}`);
   }
 
   if (loading) {
@@ -209,17 +231,16 @@ export default function SupportPage() {
       <header className="supportHeader">
         <div>
           <div className="brand">CS Works</div>
-          <h1>運営に相談・問い合わせ</h1>
-          <p>案件になる前のご相談や、CS Worksの使い方などをお問い合わせいただけます。</p>
+          <h1>{production ? 'イラスト制作を相談する' : '運営へのお問い合わせ'}</h1>
+          <p>{production ? '担当者が内容を確認します。確認・返信はCS Worksで行えます。' : '請求やCS Worksの使い方についてお問い合わせいただけます。'}</p>
+          {!production && <a href={productionConsultationPath}>イラスト制作を相談する</a>}
         </div>
         <Link className="backLink" href="/mypage">← My Page</Link>
       </header>
 
       <div className="supportGrid">
         <section className="panel">
-          <div className="brand">NEW INQUIRY</div>
-          <h2>新しいお問い合わせ</h2>
-          <p className="muted">制作内容のご相談、見積り前のご質問、請求やサービスについてなど、お気軽にご連絡ください。</p>
+          <h2>{production ? '新しい制作相談' : '新しいお問い合わせ'}</h2>
 
           <form className="form" onSubmit={createInquiry}>
             <label>
@@ -227,16 +248,19 @@ export default function SupportPage() {
               <input
                 value={subject}
                 onChange={e => setSubject(e.target.value)}
-                placeholder="例：製品説明用の3DCG制作について"
+                required
+                placeholder={production ? '例：製品説明用の3DCG制作について' : undefined}
                 maxLength={120}
               />
             </label>
             <label>
-              お問い合わせ内容
+              {production ? '制作相談の内容' : 'お問い合わせ内容'}
               <textarea
                 value={body}
                 onChange={e => setBody(e.target.value)}
-                placeholder="ご相談内容をご記入ください。"
+                required
+                maxLength={production ? 10000 : undefined}
+                placeholder={production ? '用途、点数、ご希望の納期などをご記入ください。' : undefined}
                 rows={8}
               />
             </label>
@@ -250,7 +274,7 @@ export default function SupportPage() {
             {uploadStatus ? <div className="uploadStatus">{uploadStatus}</div> : null}
             {error ? <div className="error">{error}</div> : null}
             <button className="primary" disabled={sending}>
-              {sending ? '送信中…' : '運営に問い合わせる'}
+              {sending ? '送信中…' : production ? '制作相談を送信する' : '運営に問い合わせる'}
             </button>
           </form>
         </section>

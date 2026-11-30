@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     if (!token) return NextResponse.json({ error: 'ログインが必要です。' }, { status: 401 });
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !anonKey) {
       console.error('Support notify: Supabase configuration missing');
       return NextResponse.json({ error: 'サーバー設定を確認してください。' }, { status: 500 });
@@ -48,10 +48,13 @@ export async function POST(request: NextRequest) {
 
     const { data: thread, error: threadError } = await supabase
       .from('support_threads')
-      .select('id, user_id, subject')
+      .select('id, user_id, subject, production_consultations(status,project_id,conversion_message_id)')
       .eq('id', msg.thread_id)
       .single();
     if (threadError || !thread) return NextResponse.json({ error: '問い合わせが見つかりません。' }, { status: 404 });
+
+    const intake = thread.production_consultations as unknown as { status: string; project_id: string | null; conversion_message_id: string | null } | null;
+    if (intake?.status === 'spam') return NextResponse.json({ ok: true });
 
     const { data: ownProfile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
     const isAdmin = ownProfile?.role === 'admin';
@@ -104,6 +107,8 @@ export async function POST(request: NextRequest) {
       type,
       threadId: thread.id,
       subject: thread.subject,
+      productionConsultation: Boolean(intake),
+      projectId: intake && intake.conversion_message_id === msg.id ? intake.project_id : null,
       message: msg.message,
       customerName: customerProfile?.contact_name ?? undefined,
       customerEmail: customerProfile?.email ?? (thread.user_id === user.id ? user.email : undefined) ?? undefined,

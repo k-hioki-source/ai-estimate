@@ -6,6 +6,8 @@ import { useParams, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '../../../../lib/supabase/client';
 
+import type { ProductionConsultation } from '@/lib/cs-works/production-consultation';
+
 type Thread = {
   id: string;
   user_id: string;
@@ -13,6 +15,7 @@ type Thread = {
   status: 'open' | 'closed';
   created_at: string;
   updated_at: string;
+  production_consultations: ProductionConsultation | null;
 };
 
 type SupportAttachment = {
@@ -61,14 +64,14 @@ export default function SupportThreadPage() {
     const { data: u } = await supabase.auth.getUser();
 
     if (!u.user) {
-      router.replace('/login');
+      router.replace('/login?returnTo=' + encodeURIComponent('/mypage/support/' + threadId));
       return;
     }
     setUser(u.user);
 
     const { data: threadData, error: threadError } =
       await (supabase.from('support_threads' as any) as any)
-        .select('*')
+        .select('*, production_consultations(status,project_id)')
         .eq('id', threadId)
         .single();
 
@@ -274,6 +277,8 @@ export default function SupportThreadPage() {
     );
   }
 
+  const intake = thread.production_consultations;
+
   return (
     <main className="shell">
       <header className="header">
@@ -282,7 +287,7 @@ export default function SupportThreadPage() {
           <h1>{thread.subject}</h1>
           <div className="meta">
             <span className={`status ${thread.status}`}>
-              {thread.status === 'open' ? '対応中' : '終了'}
+              {intake?.status === 'converted' ? '案件化済み' : thread.status === 'open' ? '対応中' : '終了'}
             </span>
             <span>受付 {fmt(thread.created_at)}</span>
           </div>
@@ -327,6 +332,7 @@ export default function SupportThreadPage() {
         </div>
 
         {error ? <div className="error attachmentError">{error}</div> : null}
+        {intake?.project_id && <p><Link href={'/mypage/projects/' + intake.project_id}>案件ページで確認・返信する</Link></p>}
         {thread.status === 'open' ? (
           <form className="replyForm" onSubmit={sendReply}>
             <label>

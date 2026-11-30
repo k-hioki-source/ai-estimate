@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '../../../lib/supabase/client';
 
+import { consultationStatus, type ProductionConsultation } from '@/lib/cs-works/production-consultation';
+
 type Thread = {
   id: string;
   user_id: string;
@@ -14,6 +16,7 @@ type Thread = {
   company_name?: string;
   contact_name?: string;
   unread?: number;
+  production_consultations: ProductionConsultation | null;
 };
 
 function fmt(v: string) {
@@ -28,11 +31,12 @@ export default function AdminSupportPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState<'open' | 'all' | 'closed'>('open');
+  const [filter, setFilter] = useState<'open' | 'all' | 'closed' | 'production' | 'reviewed'>('open');
   const [search, setSearch] = useState('');
 
   useEffect(() => {
     (async () => {
+      if (new URLSearchParams(window.location.search).get('production') === '1') setFilter('production');
       const supabase = getSupabaseBrowserClient();
       const { data: u } = await supabase.auth.getUser();
 
@@ -54,7 +58,7 @@ export default function AdminSupportPage() {
 
       const { data: threadData, error: threadError } =
         await (supabase.from('support_threads' as any) as any)
-          .select('id, user_id, subject, status, created_at, updated_at')
+          .select('id, user_id, subject, status, created_at, updated_at, production_consultations(status,project_id)')
           .order('updated_at', { ascending: false });
 
       if (threadError) {
@@ -110,13 +114,19 @@ export default function AdminSupportPage() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return threads.filter(t => {
-      const matchesFilter = filter === 'all' || t.status === filter;
+      const intake = t.production_consultations;
+      const matchesFilter = filter === 'production' ? intake?.status === 'pending'
+        : filter === 'reviewed' ? intake && intake.status !== 'pending'
+        : !intake && (filter === 'all' || t.status === filter);
       const matchesSearch = !q || [
         t.subject, t.company_name, t.contact_name
       ].some(v => (v ?? '').toLowerCase().includes(q));
       return matchesFilter && matchesSearch;
     });
   }, [threads, filter, search]);
+
+  const general = threads.filter(t => !t.production_consultations);
+  const statusLabel = (t: Thread) => t.production_consultations ? consultationStatus[t.production_consultations.status] : t.status === 'open' ? '対応中' : '終了';
 
   if (loading) {
     return <main className="shell"><section className="panel"><p>お問い合わせを読み込んでいます…</p></section></main>;
@@ -127,7 +137,7 @@ export default function AdminSupportPage() {
       <header className="header">
         <div>
           <div className="brand">CS Works ADMIN</div>
-          <h1>お問い合わせ管理</h1>
+          <h1>{filter === 'production' || filter === 'reviewed' ? '制作相談受付' : 'お問い合わせ管理'}</h1>
           <p>お客様からの相談・問い合わせを確認し、返信できます。</p>
         </div>
         <button className="back" onClick={() => router.push('/admin')}>← 管理画面</button>
@@ -138,14 +148,20 @@ export default function AdminSupportPage() {
       <section className="panel">
         <div className="tools">
           <div className="filters">
+            <button className={filter === 'production' ? 'active' : ''} onClick={() => setFilter('production')}>
+              制作相談 受付中 {threads.filter(t => t.production_consultations?.status === 'pending').length}
+            </button>
+            <button className={filter === 'reviewed' ? 'active' : ''} onClick={() => setFilter('reviewed')}>
+              制作相談 処理済み
+            </button>
             <button className={filter === 'open' ? 'active' : ''} onClick={() => setFilter('open')}>
-              対応中 {threads.filter(t => t.status === 'open').length}
+              一般 対応中 {general.filter(t => t.status === 'open').length}
             </button>
             <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
-              すべて {threads.length}
+              一般 すべて {general.length}
             </button>
             <button className={filter === 'closed' ? 'active' : ''} onClick={() => setFilter('closed')}>
-              終了 {threads.filter(t => t.status === 'closed').length}
+              一般 終了 {general.filter(t => t.status === 'closed').length}
             </button>
           </div>
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="会社名・担当者・件名で検索" />
@@ -159,7 +175,7 @@ export default function AdminSupportPage() {
                 <tr key={t.id} onClick={() => router.push(`/admin/support/${t.id}`)}>
                   <td><strong>{t.company_name || '―'}</strong><div className="sub">{t.contact_name || '―'}</div></td>
                   <td>{t.subject}</td>
-                  <td><span className={`status ${t.status}`}>{t.status === 'open' ? '対応中' : '終了'}</span></td>
+                  <td><span className={`status ${t.status}`}>{statusLabel(t)}</span></td>
                   <td>{t.unread ? <span className="unread">💬 {t.unread}</span> : '―'}</td>
                   <td>{fmt(t.updated_at)}</td>
                   <td><strong>開く →</strong></td>
@@ -174,7 +190,7 @@ export default function AdminSupportPage() {
             <button key={t.id} onClick={() => router.push(`/admin/support/${t.id}`)}>
               <div className="cardTop">
                 <strong>{t.company_name || t.contact_name || 'お客様'}</strong>
-                <span className={`status ${t.status}`}>{t.status === 'open' ? '対応中' : '終了'}</span>
+                <span className={`status ${t.status}`}>{statusLabel(t)}</span>
               </div>
               <h3>{t.subject}</h3>
               <div className="cardMeta">

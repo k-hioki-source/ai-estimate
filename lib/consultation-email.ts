@@ -1,3 +1,4 @@
+import { notificationAddress, notificationFooter } from './cs-works/notification-mail';
 import { Resend } from 'resend';
 
 export type ConsultationMailPayload = {
@@ -14,7 +15,7 @@ export type ConsultationMailPayload = {
 };
 
 const historyUrl = 'https://estimate.create-support.co.jp/mypage/consultations/history';
-const adminUrl = 'https://estimate.create-support.co.jp/admin';
+const adminUrl = 'https://estimate.create-support.co.jp/admin/consultations';
 const tokyo = (value: string) => new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
   weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -48,7 +49,7 @@ export async function sendConsultationEmails(payload: ConsultationMailPayload): 
     if (payload.customerEmail?.trim()) tasks.push({ target: 'customer', to: payload.customerEmail.trim(), subject: customerSubject, text: customerText });
     else console.warn('Consultation email: customer email unavailable', { bookingId: payload.bookingId });
     const results = await Promise.allSettled(tasks.map(async task => {
-      const result = await resend.emails.send({ from, to: task.to, subject: task.subject, text: task.text });
+      const result = await resend.emails.send({ ...notificationAddress(from), to: task.to, subject: task.subject, text: task.text + '\n' + notificationFooter });
       if (result.error) throw new Error(result.error.message);
       return result.data?.id;
     }));

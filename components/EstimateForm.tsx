@@ -1,5 +1,6 @@
 'use client';
 
+import { productionConsultationPath } from '@/lib/cs-works/production-consultation';
 import {useTrialCouponPromotion} from '../lib/cs-works/trial-coupon-client';
 import {TrialCouponBanner,TrialCouponSignupNote,TrialCouponExplanation,TrialCouponFaq} from './cs-works/TrialCoupon';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -151,9 +152,6 @@ export default function EstimateForm({ mode = 'estimate', showEstimateExamples =
   const [assistReason, setAssistReason] = useState<string | null>(null);
   const [lastFormData, setLastFormData] = useState<FormData | null>(null);
   const [formalSending, setFormalSending] = useState(false);
-  const [consultationMessage, setConsultationMessage] = useState('');
-  const [consultSending, setConsultSending] = useState(false);
-  const [consultSent, setConsultSent] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [result, setResult] = useState<ApiResponse | null>(null);
   const [pdfDownloading, setPdfDownloading] = useState(false);
@@ -394,9 +392,6 @@ if (
       });
     }
 
-    if (json.requiresConsultation) {
-      setConsultationMessage('詳しい内容を確認のうえ、個別見積りを希望します。');
-    }
   } catch (e) {
     setError(e instanceof Error ? e.message : '不明なエラーです。');
   } finally {
@@ -490,8 +485,6 @@ function handleClearForm() {
   setResult(null);
   setError(null);
   setLastFormData(null);
-  setConsultationMessage('');
-  setConsultSent(false);
   setShowEstimateForm(false);
   setSuggestCompleted(false);
   setShowSamplePanel(false);
@@ -526,82 +519,6 @@ function handleClearForm() {
   }
 }
   
-async function handleConsultRequest() {
-  if (!validateCustomerInfo()) {
-    return;
-  }
-
-  if (!result) {
-    setError('見積り結果が見つかりません。もう一度概算見積りを実行してください。');
-    return;
-  }
-
-  if (!consultationMessage.trim()) {
-    setError('相談内容を入力してください。');
-    document.getElementById('consultationMessage')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    });
-    document.getElementById('consultationMessage')?.focus();
-    return;
-  }
-
-  setConsultSending(true);
-  setError(null);
-
-  try {
-    const res = await fetch('/api/consult', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        estimateId: result.estimateId,
-        company: companyName,
-        name: customerName,
-        email,
-        consultationMessage: consultationMessage.trim(),
-        productionMethod: selectedSourceType,
-        usage: selectedUsage,
-        style: selectedStyle,
-        quantity: result.estimate.quantity,
-        sourceType: selectedSourceType,
-        notes,
-        workType: result.vision.subjectType,
-        difficultyScore: result.vision.complexityScore,
-        estimatedHours: result.estimate.estimatedHours,
-        estimatedHoursMin: result.vision.estimatedHoursMin,
-        estimatedHoursMax: result.vision.estimatedHoursMax,
-        totalPrice: result.estimate.total,
-        confidenceScore: result.confidence?.score,
-        confidenceLevel: result.confidence?.level,
-        confidenceComment: result.confidence?.comment,
-        aiReason: result.vision.reason,
-        imageFilename: selectedSample || undefined,
-      }),
-    });
-
-    const text = await res.text();
-    let json: { success?: boolean; error?: string; message?: string };
-
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new Error(text || '相談内容の送信に失敗しました。');
-    }
-
-    if (!res.ok) {
-      throw new Error(json.error || '相談内容の送信に失敗しました。');
-    }
-
-    setConsultSent(true);
-  } catch (e) {
-    setError(e instanceof Error ? e.message : '不明なエラーです。');
-  } finally {
-    setConsultSending(false);
-  }
-}
-
 async function handleFormalQuoteRequest() {
   if (!validateCustomerInfo()) {
     return;
@@ -832,8 +749,8 @@ async function handleFormalQuoteRequest() {
           <div className="cswHeroEyebrow">CS Works <span>テクニカルイラストのオンライン見積り・制作依頼</span></div>
           <h1 className="cswTopHeadline">テクニカルイラストの<br />見積りは、<span>待たない。</span></h1>
           <p className="cswTopLead">要望を文章で書くと、AIがタッチや使用シーンを汲み取って自動で選択。あとは点数・サイズ感・納期感を選んで、画像を上げるだけ。ボタンを押せば、約3秒で概算が出ます。登録は不要です。</p>
-          <div className="cswHeroActions"><a href="#ai-estimate" className="cswHeroCta">無料でAI見積りを始める <span aria-hidden="true">↗</span></a><a href="#csw-how">使い方を見る ↓</a></div>
-          <p className="cswHeroNote">※ 算出時間は目安です。入力内容・通信状況により異なります。</p>
+          <div className="cswHeroActions"><Link href={productionConsultationPath} className="cswHeroCta">イラスト制作を相談する</Link><a href="#ai-estimate" className="csWorksSecondaryCta">AIで概算見積り</a></div>
+          <p className="cswHeroNote">制作相談は無料会員登録・ログイン後にご利用いただけます。AI概算見積りは登録不要です。</p>
           <div className="cswTopChips"><span>登録不要</span><span>概算見積り無料</span><span>PDFダウンロード対応</span></div>
         </div>
         <figure className="cswTopMainVisual">
@@ -1584,6 +1501,7 @@ async function handleFormalQuoteRequest() {
                       {result.consultationMessage ||
                         '対応可能な内容ですが、詳しい仕様を確認のうえお見積りいたします。'}
                     </p>
+                    <Link href={productionConsultationPath} className="csWorksSecondaryCta">イラスト制作を相談する</Link>
                     {result.showIllustrationReferencePrice &&
                     result.illustrationReferencePrice != null ? (
                       <div className="illustrationReferencePrice">
@@ -2221,7 +2139,7 @@ async function handleFormalQuoteRequest() {
 @media(max-width:760px){.cswTrustGrid{grid-template-columns:1fr;gap:16px;margin:30px 0 42px}.cswTopMainVisual img{width:90%!important;max-height:none!important}.cswTopHero{gap:18px!important}}
 `}</style>
 {isLanding && <section className="cswFaq" id="csw-faq" aria-labelledby="csw-faq-title">
-  <div className="cswSectionHeading"><p>FAQ</p><h2 id="csw-faq-title">よくある質問</h2><span>お見積りから制作のご相談まで。</span></div>
+  <div className="cswSectionHeading"><p>FAQ</p><h2 id="csw-faq-title">よくあるご質問</h2><span>お見積りから制作のご相談まで。</span></div>
   <div className="cswFaqList">{promotionActive&&<TrialCouponFaq />}
     <details><summary>会員登録なしで見積りできますか？</summary><p>はい。AI概算見積りは、会員登録なしで無料でご利用いただけます。見積り結果のPDFダウンロードも可能です。</p></details>
     <details><summary>参考画像がなくても利用できますか？</summary><p>はい。ご希望の内容を文章で入力し、用意されたサンプルから近いイメージを選んで概算を確認できます。制作する内容が具体的なほど、条件を整理しやすくなります。</p></details>
@@ -2232,7 +2150,7 @@ async function handleFormalQuoteRequest() {
     <details><summary>機密情報を含む資料について相談できますか？</summary><p>はい。秘密保持契約（NDA）が必要な場合は、資料をアップロードする前に担当者へご相談ください。契約内容や締結方法を確認のうえ、ご案内します。</p></details>
     <details><summary>制作後の修正はお願いできますか？</summary><p>はい。CS Worksからの正式発注では、制作内容を変えない範囲の軽微な修正について無料サポートがあります。対象範囲・回数等は正式見積り時にご案内します。構図変更や描き直し、追加制作などは別途ご相談となります。</p></details>
   </div>
-  <p className="cswFaqContact">解決しない場合は、<a href="https://www.create-support.co.jp/contact/">お問い合わせ</a>からご相談ください。</p>
+  <p className="cswFaqContact">解決しない場合は、<a href="https://www.create-support.co.jp/contact/">一般のお問い合わせ</a>へお進みください。</p>
 </section>}
 {isLanding&&promotionActive&&<TrialCouponExplanation />}
 <footer className="footer">
@@ -2252,7 +2170,7 @@ async function handleFormalQuoteRequest() {
             <li><a href="https://www.create-support.co.jp/sample-page/">制作事例</a></li>
             <li><a href="https://www.create-support.co.jp/topics/">ブログ</a></li>
             <li><a href="https://www.create-support.co.jp/company/">会社概要</a></li>
-            <li><a href="https://www.create-support.co.jp/contact/">お問い合わせ</a></li>
+            <li><Link href="/#csw-faq">よくあるご質問</Link></li>
             <li><a href="https://www.create-support.co.jp/techlineworks-technical-illustration-download/">イラスト素材販売</a></li>
           </ul>
 
