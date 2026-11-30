@@ -42,7 +42,7 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    if(changed.length&&!window.confirm(`公開予定を変更します。お客様への通知を1通にまとめます。\n\n${changed.join('\n\n')}\n\n保存しますか？`))return;
    savingRef.current=true;setSaving(true);setError('');setNotice('');
    const progress=next.progress.mode==='counts'?next.progress:{...next.progress,total:0,unstarted:0,producing:0,proofing:0,finished:0,approved:0,delivered:0};
-   const result=await scheduleRequest(undefined,{projectId:next.id,version:original.version,requestId:crypto.randomUUID(),phases:next.phases,progress,items:next.items.map(i=>({id:i.id,stage:i.stage})),confirmPublic:changed.length>0});
+   const result=await scheduleRequest(undefined,{projectId:next.id,version:original.version,requestId:crypto.randomUUID(),phases:next.phases.map((phase,position)=>({...phase,position})),progress,items:next.items.map(i=>({id:i.id,stage:i.stage})),confirmPublic:changed.length>0});
    setData(d=>d?{...d,projects:d.projects.map(p=>p.id===next.id?result.projects[0]:p)}:result);setEdit(null);setNotice(changed.length?'保存しました。日程変更通知を登録しました。':'保存しました。');
   }catch(e){setError((e as Error).message);}finally{savingRef.current=false;setSaving(false);}
  }
@@ -62,6 +62,15 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
   const cancel=()=>{drag.current=null;};window.addEventListener('pointerup',release);window.addEventListener('pointercancel',cancel);return()=>{window.removeEventListener('pointerup',release);window.removeEventListener('pointercancel',cancel);};
  });
  function startDrag(e:React.PointerEvent,project:ScheduleProject,phase:Phase,edge:Drag['edge'],unit:number,calendar=false,date=phase.starts_on){if(!data?.admin||saving||e.button!==0)return;e.stopPropagation();didDrag.current=false;drag.current={project,phase,edge,x:e.clientX,y:e.clientY,unit,calendar,anchor:date};}
+ function movePhaseRow(from:number,to:number){
+  setEdit(current=>{
+   if(!current||from===to||to<0||to>=current.phases.length)return current;
+   const phases=[...current.phases];
+   const [phase]=phases.splice(from,1);
+   phases.splice(to,0,phase);
+   return {...current,phases};
+  });
+ }
  function open(project:ScheduleProject,phase:Phase){if(didDrag.current){didDrag.current=false;return;}setDetails({project,phase});}
  if(!scheduleEnabled)return null;
  const monthStart=anchor.slice(0,7)+'-01';
@@ -144,7 +153,11 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    {edit.progress.mode==='counts'&&<><p className={styles.hint}>総数＝未着手＋制作中（修正中を含む）＋校正中＋制作完了。確認済み・納品済みは制作完了の内数です。</p><div className={styles.fields}>{([['total','総制作点数'],['unstarted','未着手'],['producing','制作中・修正中'],['proofing','校正中（点数は社内のみ）'],['finished','制作完了'],['approved','お客様確認済み'],['delivered','納品済み']] as const).map(([key,label])=><label key={key}>{label}<input type="number" min={0} max={1000000} value={edit.progress[key]??0} onChange={e=>setEdit({...edit,progress:{...edit.progress,[key]:Number(e.target.value)}})}/></label>)}</div></>}
    {edit.progress.mode==='items'&&<div className={styles.fields}>{edit.items.map(i=><label key={i.id}>{i.number} {i.name}<select disabled={i.state!=='in_production'&&i.state!=='revision'} value={i.stage} onChange={e=>setEdit({...edit,items:edit.items.map(x=>x.id===i.id?{...x,stage:e.target.value as typeof i.stage}:x)})}><option value="not_started">未着手</option><option value="producing">制作中</option><option value="proofing">校正中</option><option value="ready">制作完了・提出可能</option></select><small>{i.state==='revision'?'修正依頼あり：校正後に制作完了へ更新':i.state==='approved'?'お客様確認済み':i.state==='customer_review'?'お客様確認中':''}</small></label>)}</div>}
    <div className={styles.toolbar}><h4>制作工程</h4><button onClick={()=>setEdit({...edit,phases:[...edit.phases,blank(anchor,'新しい工程',edit.phases.length)]})}>＋工程追加</button><button disabled={edit.phases.length>0} onClick={()=>setEdit({...edit,phases:standardPhases.map((n,i)=>blank(addDays(anchor,i),n,i))})}>標準7工程を追加</button></div>
-   {edit.phases.map((p,index)=>{const patch=(v:Partial<Phase>)=>setEdit({...edit,phases:edit.phases.map(x=>x.id===p.id?{...x,...v}:x)});return <fieldset key={p.id}><legend>工程 {index+1}</legend><div className={styles.fields}>
+   {edit.phases.map((p,index)=>{const patch=(v:Partial<Phase>)=>setEdit({...edit,phases:edit.phases.map(x=>x.id===p.id?{...x,...v}:x)});return <fieldset key={p.id}><legend>工程 {index+1}</legend><div className={styles.toolbar}>
+    <button type="button" disabled={saving||index===0} onClick={()=>movePhaseRow(index,0)} aria-label={p.name+'を先頭へ'}>先頭へ</button>
+    <button type="button" disabled={saving||index===0} onClick={()=>movePhaseRow(index,index-1)} aria-label={p.name+'を上へ'}>↑ 上へ</button>
+    <button type="button" disabled={saving||index===edit.phases.length-1} onClick={()=>movePhaseRow(index,index+1)} aria-label={p.name+'を下へ'}>↓ 下へ</button>
+   </div><div className={styles.fields}>
     <label>工程名<input value={p.name} maxLength={100} onChange={e=>patch({name:e.target.value})}/></label><label>開始日<input type="date" value={p.starts_on} onChange={e=>patch({starts_on:e.target.value})}/></label><label>終了日<input type="date" value={p.ends_on} onChange={e=>patch({ends_on:e.target.value})}/></label>
     <label>状態<select value={p.status} onChange={e=>patch({status:e.target.value as Phase['status']})}>{Object.entries(statusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>予定点数<input type="number" min={0} value={p.planned} onChange={e=>patch({planned:Number(e.target.value)})}/></label><label>完了点数<input type="number" min={0} max={p.planned} value={p.completed} onChange={e=>patch({completed:Number(e.target.value)})}/></label><label>工程進捗（点数なしの場合）<input type="number" min={0} max={100} disabled={p.planned>0} value={p.progress} onChange={e=>patch({progress:Number(e.target.value)})}/></label>
    </div><label><input type="checkbox" checked={p.is_public} onChange={e=>patch({is_public:e.target.checked})}/> お客様へ公開</label><div className={styles.fields}><label>公開備考<textarea maxLength={2000} value={p.notes} onChange={e=>patch({notes:e.target.value})}/></label><label>社内備考（非公開）<textarea maxLength={5000} value={p.internal_notes??''} onChange={e=>patch({internal_notes:e.target.value})}/></label></div><button onClick={()=>setEdit({...edit,phases:edit.phases.filter(x=>x.id!==p.id)})}>この工程を削除</button></fieldset>;})}
