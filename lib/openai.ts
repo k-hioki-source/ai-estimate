@@ -1,10 +1,6 @@
 import { readLineArtScope } from './lineArtEstimate';
 import OpenAI from 'openai';
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY!,
-});
-
 export type SourceType =
   | 'photo_trace'
   | 'reference_drawing'
@@ -693,6 +689,7 @@ JSONのみで出力してください。
 summaryは日本語で簡潔に書いてください。
 `;
 
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const response = await client.responses.create({
     model: 'gpt-4.1-mini',
     input: [

@@ -3,8 +3,6 @@ import { Resend } from 'resend';
 
 export const runtime = 'nodejs';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 function esc(v: unknown) {
   return String(v ?? '')
     .replaceAll('&', '&amp;')
@@ -113,6 +111,7 @@ export async function POST(req: NextRequest) {
       </p>
     `;
 
+    const resend = new Resend(process.env.RESEND_API_KEY);
     await resend.emails.send({
       from,
       to: [notifyTo],
