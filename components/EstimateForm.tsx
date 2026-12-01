@@ -726,7 +726,7 @@ async function handleFormalQuoteRequest() {
       <a href="https://www.create-support.co.jp/" className="logoLink">
         {isLanding ? (
           <span className="cswHeaderLogo">
-            <img src="/cs-works-header.webp" alt="CS Works by CREATE SUPPORT" width={151} height={41} />
+            <img src="/cs-works-header.webp?v=2" alt="CS Works by CREATE SUPPORT" width={200} height={41} />
           </span>
         ) : (
           <img src="https://www.create-support.co.jp/public/titlelogo.png" alt="クリエイトサポート" />
