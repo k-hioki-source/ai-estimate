@@ -24,7 +24,14 @@ export default function ProjectFilePreview({ url: initialUrl, referenceStoragePa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const url = previewUrl ?? initialUrl ?? undefined;
-  const kind = previewKind(fileName, mimeType);
+  const isPptxReference = !!referenceStoragePath && !!fileId && /\.pptx$/i.test(fileName);
+  const kind = isPptxReference ? 'pdf' : previewKind(fileName, mimeType);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,6 +45,33 @@ export default function ProjectFilePreview({ url: initialUrl, referenceStoragePa
   async function accessReference(action: 'preview' | 'download' | 'open') {
     if (!referenceStoragePath || busy) return;
     setError('');
+    if (action === 'preview' && isPptxReference) {
+      if (previewUrl) {
+        setOpen(true);
+        return;
+      }
+      setBusy(true);
+      try {
+        const { data } = await getSupabaseBrowserClient().auth.getSession();
+        if (!data.session) throw new Error('ログインし直してください。');
+        const response = await fetch('/api/cs-works/project-files/pptx-preview?fileId=' + encodeURIComponent(fileId!), {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + data.session.access_token },
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          const result = await response.json().catch(() => null);
+          throw new Error(result?.error || 'PPTXをプレビューできませんでした。');
+        }
+        setPreviewUrl(URL.createObjectURL(await response.blob()));
+        setOpen(true);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : 'PPTXをプレビューできませんでした。');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const tab = action === 'open' ? window.open('', '_blank') : null;
     if (action === 'open' && !tab) {
       setError('新しいタブを開けませんでした。ブラウザーのポップアップ設定をご確認ください。');
@@ -89,7 +123,7 @@ export default function ProjectFilePreview({ url: initialUrl, referenceStoragePa
         onClick={() => referenceStoragePath ? void accessReference('preview') : setOpen(true)}
         style={{ display: 'inline-flex', flex: '0 0 auto', width: 'auto', alignItems: 'center', justifyContent: 'center', marginRight: 10, padding: '6px 12px', borderRadius: 7, border: '1px solid #cbd5e1', background: '#fff', color: '#1e40af', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }}
       >
-        プレビュー
+        {isPptxReference && busy ? '処理中…' : 'プレビュー'}
       </button> : <span style={{ fontSize: 12, color: '#64748b' }}>プレビュー非対応（ダウンロードをご利用ください）</span>}
       {referenceStoragePath && <button type="button" disabled={busy} style={controlStyle} onClick={() => void accessReference('open')}>ファイルを開く →</button>}
       {!open && error && <span role="alert">{error}</span>}
@@ -102,7 +136,7 @@ export default function ProjectFilePreview({ url: initialUrl, referenceStoragePa
           <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'flex-end', gap: 12, color: '#fff', paddingBottom: 12, width: '100%' }}>
             <strong style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileName}</strong>
             {annotationsEnabled && projectId && fileId && ['review', 'revision'].includes(fileType ?? '') && annotationImage(fileName, mimeType) && <ReviewAnnotationButton projectId={projectId} fileId={fileId} fileName={fileName} mimeType={mimeType} url={url} editable={annotationEditable} />}
-            {referenceStoragePath ? (
+            {referenceStoragePath && !isPptxReference ? (
               <button type="button" disabled={busy} style={controlStyle} onClick={() => void accessReference('open')}>別タブで開く</button>
             ) : (
             <a href={url} target="_blank" rel="noopener noreferrer" style={{ color: '#bfdbfe', flex: '0 0 auto', width: 'auto', whiteSpace: 'nowrap', display: 'inline-flex' }}>別タブで開く</a>
