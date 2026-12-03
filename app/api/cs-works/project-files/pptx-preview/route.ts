@@ -59,15 +59,22 @@ export async function POST(request: NextRequest) {
       // The document is only copied into the sandbox after outbound access is disabled.
       await sandbox.updateNetworkPolicy('deny-all');
       await sandbox.writeFiles([{ path: 'source.pptx', content: Buffer.from(await source.arrayBuffer()) }]);
+      // File methods resolve relative paths against the session's reported working directory.
+      // Managed images can use a different directory than older runtimes.
+      const workspace = sandbox.cwd;
       const converted = await sandbox.runCommand({
         cmd: 'libreoffice',
+        cwd: workspace,
         args: [
           '-env:UserInstallation=file:///tmp/csworks-lo', '--headless', '--convert-to', 'pdf:impress_pdf_Export',
-          '--outdir', '/vercel/sandbox', '/vercel/sandbox/source.pptx',
+          '--outdir', workspace, workspace + '/source.pptx',
         ],
       });
-      if (converted.exitCode !== 0) throw new Error('PPTX conversion failed');
-      const pdf = await sandbox.readFileToBuffer({ path: 'source.pdf' });
+      if (converted.exitCode !== 0) {
+        console.error('LibreOffice PPTX conversion exited', converted.exitCode);
+        return failure(422, 'このPPTXをプレビューできませんでした。元のPPTXをダウンロードできます。');
+      }
+      const pdf = await sandbox.readFileToBuffer({ path: workspace + '/source.pdf' });
       if (!pdf || pdf.subarray(0, 5).toString() !== '%PDF-') return failure(422, 'このPPTXをプレビューできませんでした。');
       if (pdf.length > maxPdfBytes) return failure(413, 'プレビューが大きすぎます。元のPPTXをダウンロードしてください。');
 
