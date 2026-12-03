@@ -1442,13 +1442,7 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
                                 </span>
                               </div>
                               <div className="fileActions">
-                                <ProjectFilePreview url={file.signed_url} fileName={file.file_name} mimeType={file.mime_type} projectId={file.project_id} fileId={file.id} fileType={file.file_type} annotationEditable={canEditImageAnnotations && project.user_id === user?.id && project.status === 'customer_review' && file.file_type !== 'reference' && file.file_type !== 'delivery'} />
-            <ProjectFileShare fileId={file.id} projectId={file.project_id} fileType={file.file_type} />
-            {file.signed_url ? (
-                                  <a href={file.signed_url} target="_blank" rel="noreferrer">
-                                    ファイルを開く →
-                                  </a>
-                                ) : null}
+                                <ProjectFilePreview referenceStoragePath={file.storage_path} fileName={file.file_name} mimeType={file.mime_type} />
                                 {file.uploaded_by === user?.id ? (
                                   <button
                                     type="button"
