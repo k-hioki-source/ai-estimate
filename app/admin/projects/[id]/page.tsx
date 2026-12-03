@@ -13,7 +13,7 @@ import { annotationsEnabled } from '../../../../lib/cs-works/image-annotations';
 import { annotationRequest } from '../../../../lib/cs-works/image-annotations-client';
 import { useReviewContext, ReviewHistoryAnnotations, ReviewTargetPicker } from '../../../../components/cs-works/ProjectReviewAnnotations';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '../../../../lib/supabase/client';
@@ -176,6 +176,8 @@ export default function AdminPage() {
   const [projectFiles, setProjectFiles] = useState<Record<string, ProjectFile[]>>({});
   const [projectMessages, setProjectMessages] = useState<Record<string, ProjectMessage[]>>({});
   const [projectInvoices, setProjectInvoices] = useState<Record<string, ProjectInvoice | null>>({});
+  const [referenceFile, setReferenceFile] = useState<File | null>(null);
+  const referenceInput = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File | null>>({});
   const [includeExternalShare, setIncludeExternalShare] = useState(false);
   const [uploadingProjectId, setUploadingProjectId] = useState<string | null>(null);
@@ -657,9 +659,9 @@ export default function AdminPage() {
     );
   }
 
-  async function uploadProjectFile(project: ProjectWithData, fileType: 'review' | 'revision' | 'delivery') {
+  async function uploadProjectFile(project: ProjectWithData, fileType: ProjectFile['file_type']) {
     if (!user || uploadingProjectId) return;
-    const file = selectedFiles[project.id];
+    const file = fileType === 'reference' ? referenceFile : selectedFiles[project.id];
     if (!file) {
       setError('アップロードするファイルを選択してください。');
       return;
@@ -675,7 +677,7 @@ export default function AdminPage() {
 
     const supabase = getSupabaseBrowserClient();
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_');
-    const storagePath = `${project.id}/${Date.now()}-${safeName}`;
+    const storagePath = `${project.id}/${crypto.randomUUID()}-${safeName}`;
 
     const { error: storageError } = await supabase.storage
       .from('project-files')
@@ -728,6 +730,13 @@ export default function AdminPage() {
       [project.id]: [newFile, ...(current[project.id] ?? [])],
     }));
     if (annotationsEnabled && (fileType === 'review' || fileType === 'revision')) setReviewTargetIds(ids => [...ids, newFile.id]);
+    if (fileType === 'reference') {
+      setReferenceFile(null);
+      if (referenceInput.current) referenceInput.current.value = '';
+      setUploadingProjectId(null);
+      setMessage('制作資料を追加しました。');
+      return;
+    }
     setSelectedFiles((current) => ({ ...current, [project.id]: null }));
     try {
       if (fileType === 'delivery') {
@@ -828,6 +837,8 @@ export default function AdminPage() {
     finally { setMarkingMaterials(false); }
   }
   const referenceFiles = files.filter((file) => file.file_type === 'reference');
+  const hasCustomerReferenceFiles = referenceFiles.some(file => file.uploaded_by === project?.user_id);
+  const canUploadReference = !!project && ['ordered', 'in_production', 'customer_review', 'revision'].includes(project.status);
   const reviewFiles = files.filter(
     (file) => file.file_type === 'review' || file.file_type === 'revision'
   );
@@ -1076,22 +1087,30 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {(referenceFiles.length>0 || ['ordered', 'in_production', 'customer_review', 'revision'].includes(project.status)) ? (
+                {(referenceFiles.length > 0 || canUploadReference) ? (
                   <div id="customer-materials" className="uploadPanel referencePanel">
                     <div className="referencePanelHead">
                       <div>
-                        <strong>お客様からの制作資料・指示原稿</strong>
-                        <p>お客様が案件ページから追加した写真・PDF・図面・指示原稿などです。</p>
+                        <strong>制作資料・指示原稿</strong>
+                        <p>管理者とお客様が追加した資料を確認できます。</p>
                       </div>
                       <span className="fileCountBadge">{referenceFiles.length}件</span>
                     </div>
+                    {canUploadReference && (
+                      <div className="uploadControls">
+                        <input type="file" ref={referenceInput} aria-label="制作資料・指示原稿" disabled={!!uploadingProjectId} onChange={event => setReferenceFile(event.target.files?.[0] ?? null)} />
+                        <button type="button" className="primaryButton" disabled={!!uploadingProjectId || !referenceFile} onClick={() => uploadProjectFile(project, 'reference')}>
+                          制作資料を追加
+                        </button>
+                      </div>
+                    )}
                     {referenceFiles.length > 0 ? (
                       <FileRows files={referenceFiles} />
                     ) : (
-                      <div className="emptyInline">お客様から追加された制作資料はまだありません。</div>
+                      <div className="emptyInline">追加された制作資料はまだありません。</div>
                     )}
                     {materialReceiptError ? <p role="alert">{materialReceiptError}</p> : null}
-                    {referenceFiles.some(f=>f.uploaded_by===project.user_id&&!reviewedMaterials.includes(f.id)) ? <button type="button" className="primaryButton" disabled={markingMaterials} onClick={markMaterialsReviewed}>{markingMaterials?'保存中…':'資料を確認済みにする'}</button> : referenceFiles.length ? <p>資料は確認済みです。</p> : null}
+                    {referenceFiles.some(f=>f.uploaded_by===project.user_id&&!reviewedMaterials.includes(f.id)) ? <button type="button" className="primaryButton" disabled={markingMaterials} onClick={markMaterialsReviewed}>{markingMaterials?'保存中…':'資料を確認済みにする'}</button> : hasCustomerReferenceFiles ? <p>お客様からの資料は確認済みです。</p> : null}
                     <p className="referenceHint">
                       資料が不足している場合は、下の「お客様とのメッセージ」から追加資料をご依頼ください。
                     </p>
