@@ -127,11 +127,13 @@ async function sendCsWorksNotification(
     | 'revision_requested'
     | 'delivered'
     | 'review_requested'
+    | 'review_file_uploaded'
     | 'admin_message'
     | 'invoice_issued'
     | 'payment_completed',
   projectId: string,
-  message?: string
+  message?: string,
+  fileId?: string
 ) {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
@@ -143,7 +145,7 @@ async function sendCsWorksNotification(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({ type, projectId, message }),
+    body: JSON.stringify({ type, projectId, message, fileId }),
   });
 
   if (!response.ok) {
@@ -725,10 +727,22 @@ export default function AdminPage() {
     }));
     if (annotationsEnabled && (fileType === 'review' || fileType === 'revision')) setReviewTargetIds(ids => [...ids, newFile.id]);
     setSelectedFiles((current) => ({ ...current, [project.id]: null }));
-    setUploadingProjectId(null);
-    setMessage(fileType === 'delivery'
-      ? `案件 ${project.project_code} に納品ファイルをアップロードしました。`
-      : `案件 ${project.project_code} に確認ファイルをアップロードしました。`);
+    try {
+      if (fileType === 'delivery') {
+        setMessage(`案件 ${project.project_code} に納品ファイルをアップロードしました。`);
+        return;
+      }
+
+      const mailSent = await sendCsWorksNotification(supabase, 'review_file_uploaded', project.id, undefined, newFile.id);
+      setMessage(mailSent
+        ? '確認ファイルをアップロードし、お客様へメール通知しました。'
+        : '確認ファイルをアップロードしました。メール通知のみ失敗しました。');
+    } catch (error) {
+      console.error('Review file notification error:', error);
+      setMessage('確認ファイルをアップロードしました。メール通知のみ失敗しました。');
+    } finally {
+      setUploadingProjectId(null);
+    }
   }
 
   async function sendProjectMessage(project: ProjectWithData) {

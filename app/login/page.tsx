@@ -7,6 +7,7 @@ import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 
 import { forgetInvitation, invitationRequest, invitationUIEnabled, pendingInvitation } from '@/lib/cs-works/invitations-client';
 
+import { isProjectFilePreviewPath } from '@/lib/cs-works/project-file-preview';
 import { isCsWorksDetailPath, productionConsultationPath } from '@/lib/cs-works/production-consultation';
 
 export default function LoginPage() {
@@ -16,7 +17,7 @@ export default function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const path = params.get('returnTo') || '';
-    setReturnTo(['/', '/invite', '/mypage/shared-projects', productionConsultationPath].includes(path) || isCsWorksDetailPath(path) ? path : '/mypage');
+    setReturnTo(['/', '/invite', '/mypage/shared-projects', productionConsultationPath].includes(path) || isCsWorksDetailPath(path) || isProjectFilePreviewPath(path) ? path : '/mypage');
   }, []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

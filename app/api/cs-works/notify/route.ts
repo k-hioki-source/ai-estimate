@@ -10,12 +10,14 @@ type NotifyBody = {
   projectId: string;
   message?: string;
   illustrationOperationId?: string;
+  fileId?: string;
 };
 
 const allowedTypes: CsWorksMailPayload['type'][] = [
   'quote_requested',
   'quote_presented',
   'review_requested',
+  'review_file_uploaded',
   'ordered',
   'revision_requested',
   'approved',
@@ -96,6 +98,7 @@ export async function POST(request: NextRequest) {
       (
         body.type === 'quote_presented' ||
         body.type === 'review_requested' ||
+        body.type === 'review_file_uploaded' ||
         body.type === 'delivered' ||
         body.type === 'admin_message' ||
         body.type === 'invoice_issued' ||
@@ -152,18 +155,22 @@ export async function POST(request: NextRequest) {
     }
 
     let verifiedIllustrationOperation = false;
+    let reviewSelection: { illustrationIds: string[]; createdAt: string } | undefined;
     let notificationMessage = body.message;
     if (body.illustrationOperationId) {
       if (!illustrationsEnabled || !/^[0-9a-f-]{36}$/i.test(body.illustrationOperationId)) {
         return NextResponse.json({ ok: false, error: 'Invalid operation' }, { status: 400 });
       }
-      const { data: operation, error: operationError } = await supabase.from('project_illustration_operations').select('project_id,actor_id,notification_type,message_id').eq('id', body.illustrationOperationId).single();
+      const { data: operation, error: operationError } = await supabase.from('project_illustration_operations').select('project_id,actor_id,notification_type,message_id,payload,created_at').eq('id', body.illustrationOperationId).single();
       if (operationError || !operation || operation.project_id !== project.id || operation.actor_id !== user.id || operation.notification_type !== body.type) {
         return NextResponse.json({ ok: false, error: 'Operation does not match' }, { status: 403 });
       }
       const { data: reviewMessage, error: messageError } = await supabase.from('project_messages').select('message').eq('id', operation.message_id).eq('project_id', project.id).single();
       if (messageError || !reviewMessage) return NextResponse.json({ ok: false, error: 'Operation message not found' }, { status: 409 });
       notificationMessage = reviewMessage.message;
+      if (body.type === 'review_requested' && Array.isArray(operation.payload) && operation.payload.length) {
+        reviewSelection = { illustrationIds: operation.payload, createdAt: operation.created_at };
+      }
       verifiedIllustrationOperation = true;
     }
 
@@ -172,6 +179,7 @@ export async function POST(request: NextRequest) {
       (body.type === 'quote_requested' && project.status === 'quote_requested') ||
       (body.type === 'quote_presented' && project.status === 'quote_presented') ||
       (body.type === 'review_requested' && project.status === 'customer_review') ||
+      (body.type === 'review_file_uploaded' && ['in_production', 'revision'].includes(project.status)) ||
       (body.type === 'ordered' && project.status === 'ordered') ||
       (body.type === 'revision_requested' && project.status === 'revision') ||
       (body.type === 'approved' && project.status === 'approved') ||
@@ -198,6 +206,41 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let reviewFiles: CsWorksMailPayload['reviewFiles'];
+    if (body.type === 'review_file_uploaded') {
+      if (typeof body.fileId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.fileId)) {
+        return NextResponse.json({ ok: false, error: 'Invalid file ID' }, { status: 400 });
+      }
+      const { data: file, error: fileError } = await supabase.from('project_files')
+        .select('id,file_name,mime_type').eq('project_id', project.id).eq('id', body.fileId)
+        .eq('uploaded_by', user.id).in('file_type', ['review', 'revision']).maybeSingle();
+      if (fileError || !file) return NextResponse.json({ ok: false, error: 'Review file not found' }, { status: 404 });
+      reviewFiles = [file];
+    } else if (reviewSelection) {
+      // The start-review RPC creates the batches and operation in one transaction,
+      // so their database-generated now() timestamps match even after a later revision.
+      const { data: batches, error: batchError } = await supabase.from('project_review_batches')
+        .select('id').eq('project_id', project.id).eq('created_by', user.id)
+        .eq('created_at', reviewSelection.createdAt).in('illustration_id', reviewSelection.illustrationIds);
+      if (batchError) throw batchError;
+
+      const batchIds = (batches ?? []).map(batch => batch.id);
+      if (batchIds.length) {
+        const { data: targets, error: targetError } = await supabase.from('project_review_batch_files')
+          .select('file_id').in('batch_id', batchIds);
+        if (targetError) throw targetError;
+
+        const fileIds = [...new Set((targets ?? []).map(target => target.file_id))];
+        if (fileIds.length) {
+          const { data: files, error: fileError } = await supabase.from('project_files')
+            .select('id,file_name,mime_type').eq('project_id', project.id)
+            .in('id', fileIds).in('file_type', ['review', 'revision']).order('file_name');
+          if (fileError) throw fileError;
+          reviewFiles = files ?? [];
+        }
+      }
+    }
+
     const { data: customerProfile, error: profileError } = await supabase
       .from('profiles')
       .select('contact_name, email')
@@ -222,6 +265,7 @@ export async function POST(request: NextRequest) {
       couponZeroDelivery: project.coupon_zero_delivery,
       confirmedDeadline: project.confirmed_deadline,
       message: notificationMessage,
+      reviewFiles,
     });
 
     if (!result.ok) {
