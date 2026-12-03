@@ -1,12 +1,10 @@
-import { createHash, randomBytes } from 'crypto';
+import { issueProjectFileShares } from '@/lib/cs-works/file-share-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const BUCKET = 'project-files';
-const DAYS = 7;
 const ALLOWED = new Set(['review', 'revision', 'delivery']);
 const noStore = { 'Cache-Control': 'no-store, private' };
 
@@ -17,7 +15,6 @@ function config() {
   if (!url || !key || !secret) throw new Error('Supabase environment is incomplete');
   return { url, key, secret };
 }
-function hash(token: string) { return createHash('sha256').update(token).digest('hex'); }
 function reply(data: object, status = 200) { return NextResponse.json(data, { status, headers: noStore }); }
 function getToken(request: NextRequest) {
   const auth = request.headers.get('authorization') ?? '';
@@ -58,14 +55,8 @@ export async function POST(request: NextRequest) {
       const { data: manifest, error: deliveryError } = await identity.client.rpc('csworks_get_delivery_manifest', { p_project_id: body.projectId });
       if (deliveryError || !manifest?.published || !manifest.assets?.some((asset: { file: { id: string } }) => asset.file.id === file.id)) return reply({ error: '納品済み一覧にあるファイルだけ共有できます。' }, 403);
     }
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + DAYS * 86400_000).toISOString();
-    const { data: share, error } = await admin.from('project_file_shares')
-      .insert({ file_id: file.id, project_id: body.projectId, token_hash: hash(token), created_by: user.id, expires_at: expiresAt })
-      .select('id').single();
-    if (error || !share) { console.error('Share creation failed:', error); return reply({ error: '共有リンクを作成できません。SQL設定をご確認ください。' }, 500); }
-    const origin = new URL(request.url).origin;
-    return reply({ id: share.id, url: origin + '/api/cs-works/file-share/' + token, expiresAt });
+    const [share] = await issueProjectFileShares(admin, body.projectId, user.id, [file.id]);
+    return reply({ id: share.id, url: new URL(share.path, request.url).href, expiresAt: share.expiresAt });
   } catch (error) { console.error('Share creation error', error); return reply({ error: '共有リンクを作成できません。' }, 500); }
 }
 export async function DELETE(request: NextRequest) {

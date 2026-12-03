@@ -1,3 +1,4 @@
+import { previewKind } from '@/lib/cs-works/project-file-preview';
 import { productionConsultationPath } from '@/lib/cs-works/production-consultation';
 import { notificationAddress, notificationFooter } from '@/lib/cs-works/notification-mail';
 import { Resend } from 'resend';
@@ -370,6 +371,7 @@ export type CsWorksMailPayload = {
     | 'quote_requested'
     | 'quote_presented'
     | 'review_requested'
+    | 'review_file_uploaded'
     | 'ordered'
     | 'revision_requested'
     | 'approved'
@@ -390,6 +392,8 @@ export type CsWorksMailPayload = {
   couponZeroDelivery?: boolean;
   confirmedDeadline?: string | null;
   message?: string;
+  reviewFiles?: { id: string; file_name: string; mime_type: string | null }[];
+  externalSharePaths?: Record<string, string>;
 };
 
 export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
@@ -399,7 +403,7 @@ export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
   const myPageUrl = 'https://estimate.create-support.co.jp/mypage';
 
   if (!apiKey) {
-    console.log('RESEND_API_KEY is missing:', payload);
+    console.log('RESEND_API_KEY is missing');
     return { ok: false };
   }
 
@@ -411,6 +415,7 @@ export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
   if (
     payload.type === 'quote_presented' ||
     payload.type === 'review_requested' ||
+    payload.type === 'review_file_uploaded' ||
     payload.type === 'delivered' ||
     payload.type === 'admin_message' ||
     payload.type === 'invoice_issued' ||
@@ -451,8 +456,26 @@ ${payload.confirmedDeadline || '-'}
 問題なければ発注手続きをお願いいたします。
 
 ${projectPageUrl}`;
-    } else if (isReviewRequested) {
-      subject = `【CS Works】制作内容をご確認ください（${payload.projectCode}）`;
+    } else if (isReviewRequested || payload.type === 'review_file_uploaded') {
+      const heading = isReviewRequested ? '制作内容をご確認ください' : '確認用ファイルを追加しました';
+      subject = `【CS Works】${heading}（${payload.projectCode}）`;
+      const fileLinks = payload.projectId && payload.reviewFiles?.map(file => {
+        const kind = previewKind(file.file_name, file.mime_type);
+        const url = `${projectPageUrl}?preview=${encodeURIComponent(file.id)}`;
+        return `${file.file_name.replace(/[\r\n]+/g, ' ')}（${kind ? 'プレビュー' : 'ファイルを開く'}）\n${url}`;
+      }).join('\n\n');
+      const externalLinks = payload.reviewFiles?.flatMap(file => {
+        const path = payload.externalSharePaths?.[file.id];
+        if (!path) return [];
+        const url = new URL(path, myPageUrl).href;
+        return [`${file.file_name.replace(/[\r\n]+/g, ' ')}\n${url}`];
+      }).join('\n\n');
+      const externalSection = externalLinks
+        ? `■エンドクライアント向け共有リンク（ログイン不要・発行から7日間）\n有効期間内は、リンクを受け取った方が閲覧できます。\n\n${externalLinks}\n\n`
+        : '';
+      const reviewInstructions = isReviewRequested
+        ? '問題がなければ「この内容で承認する」、\n修正が必要な場合は「修正を依頼する」からご連絡ください。\n\n'
+        : '';
       text = `${payload.customerName || 'お客様'} 様
 
 いつもお世話になっております。
@@ -463,10 +486,7 @@ ${projectPageUrl}`;
 ■案件
 ${projectName}
 
-下記のCS Works案件ページから内容をご確認ください。
-問題がなければ「この内容で承認する」、
-修正が必要な場合は「修正を依頼する」からご連絡ください。
-
+${fileLinks ? `■確認用ファイル（CS Worksへのログインが必要です）\n${fileLinks}\n\n` : ''}${externalSection}${reviewInstructions}■CS Works案件ページ
 ${projectPageUrl}`;
     } else if (payload.type === 'delivered') {
       subject = `【CS Works】納品ファイルをご確認ください（${payload.projectCode}）`;

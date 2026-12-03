@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { annotationImage, annotationsEnabled } from '../../lib/cs-works/image-annotations';
+import { previewKind } from '../../lib/cs-works/project-file-preview';
 import { ReviewAnnotationButton } from './ProjectReviewAnnotations';
 
 type Props = {
@@ -12,18 +13,11 @@ type Props = {
   fileId?: string;
   fileType?: string;
   annotationEditable?: boolean;
+  initiallyOpen?: boolean;
 };
 
-function previewKind(fileName: string, mimeType?: string | null): 'image' | 'pdf' | null {
-  const type = (mimeType ?? '').trim().toLowerCase().split(';')[0];
-  const name = fileName.trim().toLowerCase();
-  if (type === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
-  if (type.startsWith('image/') || /(?:\.|[-_])(png|jpe?g|gif|webp)$/.test(name)) return 'image';
-  return null;
-}
-
-export default function ProjectFilePreview({ url, fileName, mimeType, projectId, fileId, fileType, annotationEditable = false }: Props) {
-  const [open, setOpen] = useState(false);
+export default function ProjectFilePreview({ url, fileName, mimeType, projectId, fileId, fileType, annotationEditable = false, initiallyOpen = false }: Props) {
+  const [open, setOpen] = useState(initiallyOpen);
   const kind = previewKind(fileName, mimeType);
 
   useEffect(() => {

@@ -219,6 +219,7 @@ const [orderError, setOrderError] = useState('');
   const [decliningProjectId, setDecliningProjectId] = useState<string | null>(null);
   const [declineMessage, setDeclineMessage] = useState('');
   const [declineError, setDeclineError] = useState('');
+  const [requestedPreviewId, setRequestedPreviewId] = useState<string | null>(null);
   const [projectFiles, setProjectFiles] = useState<Record<string, ProjectFile[]>>({});
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [uploadingReference, setUploadingReference] = useState(false);
@@ -254,8 +255,10 @@ const [orderError, setOrderError] = useState('');
 
       const { data: userData } = await supabase.auth.getUser();
 
+      const { pathname, search } = window.location;
+      setRequestedPreviewId(new URLSearchParams(search).get('preview'));
       if (!userData.user) {
-        router.replace('/login?returnTo=' + encodeURIComponent(window.location.pathname));
+        router.replace('/login?returnTo=' + encodeURIComponent(pathname + search));
         return;
       }
 
@@ -1100,6 +1103,7 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
     ? estimates.find((estimate) => estimate.id === project.estimate_id) ?? null
     : null;
   const files = project ? (projectFiles[project.id] ?? []) : [];
+  const requestedPreview = files.find(file => file.id === requestedPreviewId && ['review', 'revision'].includes(file.file_type));
   const messages = project ? (projectMessages[project.id] ?? []) : [];
   const referenceFiles = files.filter((file) => file.file_type === 'reference');
   const currentReviewBatch = reviewContext.context?.batches.find(b => b.state === 'open');
@@ -1127,6 +1131,22 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
           My Pageへ戻る
         </button>
       </header>
+      {project && requestedPreviewId && (
+        <section aria-label="通知メールのファイル">
+          {requestedPreview?.signed_url ? (
+            <>
+              <p>{requestedPreview.file_name}</p>
+              <ProjectFilePreview
+                key={requestedPreview.id}
+                url={requestedPreview.signed_url}
+                fileName={requestedPreview.file_name}
+                mimeType={requestedPreview.mime_type}
+                initiallyOpen
+              />
+            </>
+          ) : <p role="status">このファイルを表示できません。案件内のファイル一覧をご確認ください。</p>}
+        </section>
+      )}
       {project && <p><a href={'/mypage/shared-projects?project=' + project.id}>参加者の赤入れを見る →</a></p>}
       {project && scheduleEnabled && <details key={project.id} style={{marginTop:18,border:"1px solid #dce5ef",borderRadius:14,background:"#fff"}}><summary style={{padding:"16px 20px",cursor:"pointer",fontWeight:700}}>制作スケジュール・進捗を開く／閉じる</summary><ProductionSchedule projectId={project.id} /></details>}
 

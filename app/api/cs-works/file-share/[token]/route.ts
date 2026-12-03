@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { hashFileShareToken } from '@/lib/cs-works/file-share-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 export const runtime = 'nodejs';
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !secret) return denied();
     const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
-    const digest = createHash('sha256').update(token).digest('hex');
+    const digest = hashFileShareToken(token);
     const { data: share, error } = await admin.from('project_file_shares')
       .select('file_id,project_id,expires_at,revoked_at').eq('token_hash', digest).maybeSingle();
     if (error || !share || share.revoked_at || Date.parse(share.expires_at) <= Date.now()) return denied();

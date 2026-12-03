@@ -127,11 +127,14 @@ async function sendCsWorksNotification(
     | 'revision_requested'
     | 'delivered'
     | 'review_requested'
+    | 'review_file_uploaded'
     | 'admin_message'
     | 'invoice_issued'
     | 'payment_completed',
   projectId: string,
-  message?: string
+  message?: string,
+  fileId?: string,
+  includeExternalShare = false
 ) {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
@@ -143,7 +146,7 @@ async function sendCsWorksNotification(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({ type, projectId, message }),
+    body: JSON.stringify({ type, projectId, message, fileId, includeExternalShare }),
   });
 
   if (!response.ok) {
@@ -174,6 +177,7 @@ export default function AdminPage() {
   const [projectMessages, setProjectMessages] = useState<Record<string, ProjectMessage[]>>({});
   const [projectInvoices, setProjectInvoices] = useState<Record<string, ProjectInvoice | null>>({});
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File | null>>({});
+  const [includeExternalShare, setIncludeExternalShare] = useState(false);
   const [uploadingProjectId, setUploadingProjectId] = useState<string | null>(null);
   const [chatText, setChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
@@ -725,10 +729,23 @@ export default function AdminPage() {
     }));
     if (annotationsEnabled && (fileType === 'review' || fileType === 'revision')) setReviewTargetIds(ids => [...ids, newFile.id]);
     setSelectedFiles((current) => ({ ...current, [project.id]: null }));
-    setUploadingProjectId(null);
-    setMessage(fileType === 'delivery'
-      ? `案件 ${project.project_code} に納品ファイルをアップロードしました。`
-      : `案件 ${project.project_code} に確認ファイルをアップロードしました。`);
+    try {
+      if (fileType === 'delivery') {
+        setMessage(`案件 ${project.project_code} に納品ファイルをアップロードしました。`);
+        return;
+      }
+
+      const mailSent = await sendCsWorksNotification(supabase, 'review_file_uploaded', project.id, undefined, newFile.id, includeExternalShare);
+      setIncludeExternalShare(false);
+      setMessage(mailSent
+        ? '確認ファイルをアップロードし、お客様へメール通知しました。'
+        : '確認ファイルをアップロードしました。メール通知のみ失敗しました。');
+    } catch (error) {
+      console.error('Review file notification error:', error);
+      setMessage('確認ファイルをアップロードしました。メール通知のみ失敗しました。');
+    } finally {
+      setUploadingProjectId(null);
+    }
   }
 
   async function sendProjectMessage(project: ProjectWithData) {
@@ -1130,6 +1147,10 @@ export default function AdminPage() {
                     <div className="uploadPanel">
                       <strong>お客様確認用ファイル</strong>
                       <p>画像・PDFなどをアップロードできます（最大50MB）。</p>
+                      <label>
+                        <input type="checkbox" checked={includeExternalShare} disabled={uploadingProjectId === project.id} onChange={event => setIncludeExternalShare(event.target.checked)} />
+                        メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）
+                      </label>
                       <div className="uploadControls">
                         <input
                           type="file"
@@ -1208,6 +1229,10 @@ export default function AdminPage() {
                     <div className="uploadPanel">
                       <strong>修正版ファイル</strong>
                       <p>修正した画像・PDFなどをアップロードできます（最大50MB）。</p>
+                      <label>
+                        <input type="checkbox" checked={includeExternalShare} disabled={uploadingProjectId === project.id} onChange={event => setIncludeExternalShare(event.target.checked)} />
+                        メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）
+                      </label>
                       <div className="uploadControls">
                         <input
                           type="file"
