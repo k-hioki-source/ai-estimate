@@ -1442,7 +1442,7 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
                                 </span>
                               </div>
                               <div className="fileActions">
-                                <ProjectFilePreview referenceStoragePath={file.storage_path} fileName={file.file_name} mimeType={file.mime_type} />
+                                <ProjectFilePreview referenceStoragePath={file.storage_path} fileId={file.id} fileName={file.file_name} mimeType={file.mime_type} />
                                 {file.uploaded_by === user?.id ? (
                                   <button
                                     type="button"
