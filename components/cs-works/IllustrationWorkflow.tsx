@@ -30,6 +30,7 @@ function FileActions({ file, editable = false, url: initial }: { file: ReviewFil
 export default function IllustrationWorkflow({ project, isAdmin = false, customerEditor = false, onProject }: { project: IllustrationProject; isAdmin?: boolean; customerEditor?: boolean; onProject: (p: any) => void }) {
  const [context, setContext] = useState<IllustrationContext | null>(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
  const [selected, setSelected] = useState<string[]>([]), [decisions, setDecisions] = useState<Record<string, 'approval' | 'revision_request'>>({}), [comments, setComments] = useState<Record<string, string>>({});
+ const [includeExternalShare, setIncludeExternalShare] = useState(false);
  const [files, setFiles] = useState<Record<string, File | null>>({}), [urls, setUrls] = useState<Record<string, string>>({});
  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
  const pendingFiles = useRef<Record<string, { file: File; requestId: string; path: string; mime: string; uploaded: boolean }>>({});
@@ -77,7 +78,7 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
   setBusy(action); let committed = false;
   try {
    const r = await illustrationRequest<IllustrationResult>(project.id, { ...body, requestId: operationId(body) });
-   committed = true; onProject(r.project); setSelected([]); request.current = null; const sent = await notifyIllustrationResult(project.id, r); await reload();
+   committed = true; onProject(r.project); setSelected([]); request.current = null; const sent = await notifyIllustrationResult(project.id, r, action === 'start' && includeExternalShare); if (action === 'start') setIncludeExternalShare(false); await reload();
    setNotice((action === 'start' ? '確認依頼を送信しました。' : '確認結果を保存しました。') + (sent ? '' : 'メール通知のみ失敗しました。'));
   } catch (e) { setError(committed ? '送信内容は保存済みです。「最新の状態を取得」を押してください。' : (e as Error).message); } finally { setBusy(''); }
  }
@@ -112,6 +113,7 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
     {i.versions.length > 0 && <details style={{ marginTop: 12 }}><summary>稿・修正指示の履歴</summary>{i.versions.map(old => <div key={old.id} style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}><strong>第{old.revision}稿</strong><span> ／ {old.review?.state === 'approval' ? '承認済み' : old.review?.state === 'revision_request' ? '修正依頼済み' : old.review?.state === 'open' ? '確認中' : '確認依頼前'}</span><FileActions file={old.file} /></div>)}</details>}
    </article>; })}
    </div>
+   {isAdmin && context.items.some(i => selectable(i)) && <label style={{ display: 'block', marginTop: 16 }}><input type="checkbox" checked={includeExternalShare} disabled={!!busy} onChange={event => setIncludeExternalShare(event.target.checked)} /> メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）</label>}
    {context.items.some(i => selectable(i)) && <button type="button" disabled={!!busy || !selected.length} onClick={() => send(isAdmin ? 'start' : 'submit', selected)} style={{ marginTop: 16, background: '#1d4ed8', color: '#fff', padding: '12px 18px', border: 0, borderRadius: 10 }}>{isAdmin ? '選択したイラストの確認を依頼' : '選択したイラストの確認結果を送信'}（{selected.length}点）</button>}
   </>}
   {error && context && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}{notice && <p role="status">{notice}</p>}

@@ -393,6 +393,7 @@ export type CsWorksMailPayload = {
   confirmedDeadline?: string | null;
   message?: string;
   reviewFiles?: { id: string; file_name: string; mime_type: string | null }[];
+  externalSharePaths?: Record<string, string>;
 };
 
 export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
@@ -402,7 +403,7 @@ export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
   const myPageUrl = 'https://estimate.create-support.co.jp/mypage';
 
   if (!apiKey) {
-    console.log('RESEND_API_KEY is missing:', payload);
+    console.log('RESEND_API_KEY is missing');
     return { ok: false };
   }
 
@@ -463,6 +464,15 @@ ${projectPageUrl}`;
         const url = `${projectPageUrl}?preview=${encodeURIComponent(file.id)}`;
         return `${file.file_name.replace(/[\r\n]+/g, ' ')}（${kind ? 'プレビュー' : 'ファイルを開く'}）\n${url}`;
       }).join('\n\n');
+      const externalLinks = payload.reviewFiles?.flatMap(file => {
+        const path = payload.externalSharePaths?.[file.id];
+        if (!path) return [];
+        const url = new URL(path, myPageUrl).href;
+        return [`${file.file_name.replace(/[\r\n]+/g, ' ')}\n${url}`];
+      }).join('\n\n');
+      const externalSection = externalLinks
+        ? `■エンドクライアント向け共有リンク（ログイン不要・発行から7日間）\n有効期間内は、リンクを受け取った方が閲覧できます。\n\n${externalLinks}\n\n`
+        : '';
       const reviewInstructions = isReviewRequested
         ? '問題がなければ「この内容で承認する」、\n修正が必要な場合は「修正を依頼する」からご連絡ください。\n\n'
         : '';
@@ -476,7 +486,7 @@ ${projectPageUrl}`;
 ■案件
 ${projectName}
 
-${fileLinks ? `■確認用ファイル（CS Worksへのログインが必要です）\n${fileLinks}\n\n` : ''}${reviewInstructions}■CS Works案件ページ
+${fileLinks ? `■確認用ファイル（CS Worksへのログインが必要です）\n${fileLinks}\n\n` : ''}${externalSection}${reviewInstructions}■CS Works案件ページ
 ${projectPageUrl}`;
     } else if (payload.type === 'delivered') {
       subject = `【CS Works】納品ファイルをご確認ください（${payload.projectCode}）`;

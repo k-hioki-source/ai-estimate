@@ -18,7 +18,7 @@ function load(path, state = {}) {
         if (table === 'profiles') return { data: { role: state.role || 'customer' } };
         if (table === 'project_files') return { data: state.missingFile ? null : { id: 'file-a', project_id: 'project-a', storage_path: 'project-a/file.png', file_type: state.fileType || 'delivery' } };
         if (table === 'project_file_shares') {
-          if (op === 'insert') return { data: { id: 'share-a' } };
+          if (op === 'insert') return { data: [{ id: 'share-a', file_id: 'file-a' }] };
           if (op === 'update') return { data: [{ id: 'share-a' }] };
           return { data: state.missingShare ? null : { file_id: 'file-a', project_id: 'project-a', expires_at: state.expires || new Date(now + 1).toISOString(), revoked_at: state.revoked ? new Date(now).toISOString() : null }, error: state.queryError ? { code: 'MOCK_FAILURE' } : null };
         }
@@ -30,10 +30,12 @@ function load(path, state = {}) {
     storage: { from: () => ({ createSignedUrl: async (path, ttl) => { signs.push({path,ttl}); return { data: { signedUrl: 'https://storage.example.test/file' } }; } }) },
   };
   const exports = {};
+  const sharing = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/cs-works/file-share-server.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: sharing, Date: Clock, require });
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
     exports, Date: Clock, URL, console,
     process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://example.test', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'mock', SUPABASE_SERVICE_ROLE_KEY: 'mock' } },
-    require: id => id === 'next/server' ? { NextResponse: Reply } : id === '@supabase/supabase-js' ? { createClient: () => db } : require(id),
+    require: id => id === 'next/server' ? { NextResponse: Reply } : id === '@supabase/supabase-js' ? { createClient: () => db } : id === '@/lib/cs-works/file-share-server' ? sharing : require(id),
   });
   return { api: exports, writes, signs };
 }
@@ -60,7 +62,7 @@ const request = (authenticated = true) => ({ headers: { get: () => authenticated
   for (const state of [{user:'owner'},{user:'administrator',role:'admin'}]) {
     const h=load(manage,state);const r=await h.api.POST(request());assert.equal(r.status,200);
     assert.equal(Date.parse(r.body.expiresAt)-now,7*86400000);
-    const token=r.body.url.split('/').pop();const record=h.writes[0].value;
+    const token=r.body.url.split('/').pop();const record=h.writes[0].value[0];
     assert.notEqual(record.token_hash,token);assert.equal(record.token_hash,require('node:crypto').createHash('sha256').update(token).digest('hex'));checks++;
   }
   console.log(`${checks} sharing checks passed (mock-only): expiry boundaries, revocation, cross-customer denial, authentication, exact 7-day issuance and token hashing.`);

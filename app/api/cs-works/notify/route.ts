@@ -1,6 +1,7 @@
+import { issueProjectFileShares } from '@/lib/cs-works/file-share-server';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { sendCsWorksEmail, type CsWorksMailPayload } from '@/lib/email';
 
 export const runtime = 'nodejs';
@@ -11,6 +12,7 @@ type NotifyBody = {
   message?: string;
   illustrationOperationId?: string;
   fileId?: string;
+  includeExternalShare?: boolean;
 };
 
 const allowedTypes: CsWorksMailPayload['type'][] = [
@@ -254,6 +256,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let externalSharePaths: Record<string, string> | undefined;
+    let shareIds: string[] = [];
+    let shareAdmin: SupabaseClient | undefined;
+    if (body.includeExternalShare === true) {
+      if (!isAdmin || !['review_file_uploaded', 'review_requested'].includes(body.type)) {
+        return NextResponse.json({ ok: false, error: 'External sharing is unavailable for this notification' }, { status: 403 });
+      }
+      if (!reviewFiles?.length || !customerProfile.email) {
+        return NextResponse.json({ ok: false, error: 'No files or recipient available for sharing' }, { status: 409 });
+      }
+      const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) throw new Error('Missing file share configuration');
+      shareAdmin = createClient(supabaseUrl, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+      const shares = await issueProjectFileShares(shareAdmin, project.id, user.id, reviewFiles.map(file => file.id));
+      shareIds = shares.map(share => share.id);
+      externalSharePaths = Object.fromEntries(shares.map(share => [share.fileId, share.path]));
+    }
+
     const result = await sendCsWorksEmail({
       type: body.type,
       projectCode: project.project_code,
@@ -266,9 +286,15 @@ export async function POST(request: NextRequest) {
       confirmedDeadline: project.confirmed_deadline,
       message: notificationMessage,
       reviewFiles,
+      externalSharePaths,
     });
 
     if (!result.ok) {
+      if (shareAdmin) {
+        const { error } = await shareAdmin.from('project_file_shares').update({ revoked_at: new Date().toISOString() })
+          .eq('project_id', project.id).in('id', shareIds);
+        if (error) console.error('Could not revoke unmailed file shares:', error);
+      }
       return NextResponse.json(
         { ok: false, error: 'Email send failed' },
         { status: 500 }
