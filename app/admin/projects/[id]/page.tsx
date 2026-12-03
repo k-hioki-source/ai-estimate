@@ -1895,9 +1895,9 @@ export default function AdminPage() {
                 {formatDate(file.created_at)}
               </span>
             </div>
-            <ProjectFilePreview url={file.signed_url} fileName={file.file_name} mimeType={file.mime_type} projectId={file.project_id} fileId={file.id} fileType={file.file_type} />
+            <ProjectFilePreview url={file.signed_url} referenceStoragePath={file.file_type === 'reference' ? file.storage_path : undefined} fileName={file.file_name} mimeType={file.mime_type} projectId={file.project_id} fileId={file.id} fileType={file.file_type} />
             <ProjectFileShare fileId={file.id} projectId={file.project_id} fileType={file.file_type} />
-            {file.signed_url ? (
+            {file.file_type !== 'reference' && file.signed_url ? (
               <a href={file.signed_url} target="_blank" rel="noreferrer">
                 ファイルを開く →
               </a>
