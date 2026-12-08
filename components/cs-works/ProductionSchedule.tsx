@@ -1,4 +1,5 @@
 'use client';
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {addDays,dayNumber,movePhase,phasePercent,scheduleEnabled,standardPhases,todayTokyo,validateCounts,type Phase,type ScheduleData,type ScheduleProject} from '../../lib/cs-works/schedule';
@@ -160,7 +161,8 @@ export default function ProductionSchedule({projectId}:{projectId?:string}){
    </div><div className={styles.fields}>
     <label>工程名<input value={p.name} maxLength={100} onChange={e=>patch({name:e.target.value})}/></label><label>開始日<input type="date" value={p.starts_on} onChange={e=>patch({starts_on:e.target.value})}/></label><label>終了日<input type="date" value={p.ends_on} onChange={e=>patch({ends_on:e.target.value})}/></label>
     <label>状態<select value={p.status} onChange={e=>patch({status:e.target.value as Phase['status']})}>{Object.entries(statusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>予定点数<input type="number" min={0} value={p.planned} onChange={e=>patch({planned:Number(e.target.value)})}/></label><label>完了点数<input type="number" min={0} max={p.planned} value={p.completed} onChange={e=>patch({completed:Number(e.target.value)})}/></label><label>工程進捗（点数なしの場合）<input type="number" min={0} max={100} disabled={p.planned>0} value={p.progress} onChange={e=>patch({progress:Number(e.target.value)})}/></label>
-   </div><label><input type="checkbox" checked={p.is_public} onChange={e=>patch({is_public:e.target.checked})}/> お客様へ公開</label><div className={styles.fields}><label>公開備考<textarea maxLength={2000} value={p.notes} onChange={e=>patch({notes:e.target.value})}/></label><label>社内備考（非公開）<textarea maxLength={5000} value={p.internal_notes??''} onChange={e=>patch({internal_notes:e.target.value})}/></label></div><button onClick={()=>setEdit({...edit,phases:edit.phases.filter(x=>x.id!==p.id)})}>この工程を削除</button></fieldset>;})}
+   </div><CheckboxRow checked={p.is_public} onChange={e=>patch({is_public:e.target.checked})}
+      description="この工程をお客様の制作スケジュールに表示します。">この工程をお客様に公開する</CheckboxRow><div className={styles.fields}><label>公開備考<textarea maxLength={2000} value={p.notes} onChange={e=>patch({notes:e.target.value})}/></label><label>社内備考（非公開）<textarea maxLength={5000} value={p.internal_notes??''} onChange={e=>patch({internal_notes:e.target.value})}/></label></div><button onClick={()=>setEdit({...edit,phases:edit.phases.filter(x=>x.id!==p.id)})}>この工程を削除</button></fieldset>;})}
    <div className={styles.editorActions}><button disabled={saving} onClick={()=>setEdit(null)}>閉じる</button><button className={styles.primary} disabled={saving} onClick={()=>void save(edit)}>{saving?'保存中…':'変更を保存'}</button></div>
   </section></div>}
  </section>;

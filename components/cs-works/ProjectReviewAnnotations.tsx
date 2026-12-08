@@ -1,4 +1,5 @@
 'use client';
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import { useCallback, useEffect, useState } from 'react';
 import { annotationsEnabled, annotationImage, type ReviewContext, type ReviewFile, type ReviewBatch } from '../../lib/cs-works/image-annotations';
 import { annotationRequest } from '../../lib/cs-works/image-annotations-client';
@@ -66,6 +67,7 @@ export function ReviewTargetPicker({ files, selected, onChange }: { files: Pick<
   return <fieldset style={{ margin: '12px 0', border: '1px solid #cbd5e1', borderRadius: 8, padding: 12 }}><legend>今回お客様に確認してもらうファイル</legend>
     <p style={{ marginTop: 0 }}>今回の稿だけを選択してください。過去の修正指示は別の確認履歴に保持されます。</p>
     {!files.length && <p>先に確認用ファイルをアップロードしてください。</p>}
-    {files.map(f => <label key={f.id} style={{ display: 'block', marginBottom: 6 }}><input type="checkbox" checked={selected.includes(f.id)} onChange={e => onChange(e.target.checked ? [...selected, f.id] : selected.filter(id => id !== f.id))} /> {f.file_name}</label>)}
+    {files.map(f => <CheckboxRow key={f.id} checked={selected.includes(f.id)}
+      onChange={e => onChange(e.target.checked ? [...selected, f.id] : selected.filter(id => id !== f.id))}>{f.file_name}</CheckboxRow>)}
   </fieldset>;
 }

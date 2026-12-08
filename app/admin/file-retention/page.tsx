@@ -1,5 +1,6 @@
 'use client';
 
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -171,12 +172,11 @@ export default function FileRetentionAdminPage() {
         <p>対象を選択して内容を確認できます。現在は削除を実行できません。</p>
         {deletionPlan.projects.map(project => (project.candidates ?? []).length > 0 && <div key={project.projectId}>
           <p><strong>{project.projectCode}</strong></p>
-          {(project.candidates ?? []).map(file => <label key={file.id} style={{ display: 'block', margin: '8px 0' }}>
-            <input type="checkbox" checked={selectedCandidates.includes(file.id)} onChange={event => {
+          {(project.candidates ?? []).map(file => <CheckboxRow key={file.id} checked={selectedCandidates.includes(file.id)} onChange={event => {
               setReviewOpen(false); setPreflightResults({});
               setSelectedCandidates(prev => event.target.checked ? [...prev, file.id] : prev.filter(id => id !== file.id));
-            }} /> {file.name}（{file.type}）
-          </label>)}
+            }}>{file.name}（{file.type}）
+          </CheckboxRow>)}
         </div>)}
         <button type="button" disabled={selectedCandidates.length === 0 || preflightBusy} onClick={() => void checkSelectedCandidates()}>
           選択した{selectedCandidates.length}件を確認

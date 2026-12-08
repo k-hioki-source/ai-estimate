@@ -1,4 +1,5 @@
 'use client';
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -72,7 +73,8 @@ export default function IntakesPage(){
  <label>制作区分<select value={form.production_category} onChange={e=>change('production_category',e.target.value)} style={{display:'block',width:'100%'}}>{Object.entries({technical:'テクニカルイラスト',photo_trace:'写真トレース',realistic:'リアルイラスト','3dcg':'3DCG',animation:'アニメーション',manual:'マニュアル',other:'その他'}).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>希望納期<input type="date" value={form.desired_deadline} onChange={e=>change('desired_deadline',e.target.value)} style={{display:'block'}}/></label></div>
  <label style={{display:'block',marginTop:16}}>依頼内容<textarea value={form.description} maxLength={10000} rows={5} onChange={e=>change('description',e.target.value)} style={{display:'block',width:'100%',boxSizing:'border-box'}}/></label>
  <h3>正式見積りの準備</h3><p>明細を準備した場合、招待を承諾したお客様にこの内容を提示します。見積りなしで招待し、後から既存の案件画面で提示することもできます。</p>
- <label><input type="checkbox" checked={form.quote_items!==null} onChange={e=>change('quote_items',e.target.checked?[]:null)}/> 招待と合わせて正式見積りを準備する</label>
+ <CheckboxRow checked={form.quote_items!==null} onChange={e=>change('quote_items',e.target.checked?[]:null)}
+ description="オンにすると、正式見積りの明細と納期を入力できます。">招待と合わせて正式見積りを準備する</CheckboxRow>
  {form.quote_items!==null&&<><QuoteItemsEditor items={form.quote_items} onChange={xs=>change('quote_items',xs)}/><p>税抜 {totals?.subtotal.toLocaleString()??'—'}円 ／ 税込 {totals?.total.toLocaleString()??'—'}円 ／ {totals?.hours??'—'}時間</p><label>正式見積りの納期<input required type="date" value={form.quote_deadline} onChange={e=>change('quote_deadline',e.target.value)}/></label></>}
  <p><button className="primaryButton" type="submit">{busy?'処理中…':'受付案件を保存'}</button></p></fieldset></form>
  {dirty&&<p>未保存の変更があります。招待する前に保存してください。</p>}{selected&&!selected.accepted_at&&<div style={{display:'flex',gap:16,flexWrap:'wrap'}}><button className="primaryButton" disabled={busy||dirty} onClick={()=>action('send')}>招待を送信・再送</button><button disabled={busy||dirty} onClick={()=>action('revoke')}>招待を取り消す</button></div>}

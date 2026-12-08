@@ -1,5 +1,6 @@
 'use client';
 
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '../../../lib/supabase/client';
@@ -114,10 +115,10 @@ export default function AdminSitePage() {
         <h2>トップページのお知らせ</h2>
         <p className="description">未ログインユーザーに表示する「更新情報」ブロックを編集できます。ログイン済みユーザーには表示されません。</p>
 
-        <label className="toggleRow">
-          <input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} />
-          <span><strong>お知らせを表示する</strong><small>{isActive ? '現在：表示する設定' : '現在：非表示の設定'}</small></span>
-        </label>
+        <CheckboxRow checked={isActive} onChange={e => setIsActive(e.target.checked)}
+          description={isActive ? '現在：表示する設定' : '現在：非表示の設定'}>
+          トップページにお知らせを表示する
+        </CheckboxRow>
 
         <label>ラベル<input value={label} onChange={e => setLabel(e.target.value)} placeholder="例：AI概算見積り" /></label>
         <label>タイトル<input value={title} onChange={e => setTitle(e.target.value)} placeholder="お知らせのタイトル" /></label>
@@ -145,8 +146,6 @@ export default function AdminSitePage() {
         label{display:block;margin-top:20px;font-size:13px;font-weight:800;color:#334155}
         input[type=text],input:not([type]),textarea{box-sizing:border-box;width:100%;margin-top:7px;border:1px solid #cbd5e1;border-radius:10px;padding:12px 13px;font:inherit;color:#0f172a;background:#fff}
         textarea{resize:vertical;line-height:1.7}
-        .toggleRow{display:flex;align-items:center;gap:12px;padding:15px 16px;border:1px solid #dbeafe;background:#f8fbff;border-radius:12px}
-        .toggleRow input{width:18px;height:18px;margin:0}.toggleRow span{display:flex;flex-direction:column;gap:3px}.toggleRow small{font-weight:500;color:#64748b}
         .preview{margin-top:26px;padding:20px;border:1px solid #dbeafe;border-radius:14px;background:#f8fbff}
         .previewLabel{margin-bottom:7px;color:#2563eb;font-size:11px;font-weight:900;letter-spacing:.08em}.preview strong{font-size:18px}.preview p{margin:8px 0 0;color:#475569;line-height:1.7;white-space:pre-wrap}
         .error,.success{margin-top:18px;padding:12px 14px;border-radius:10px;font-weight:700;white-space:pre-wrap}.error{background:#fef2f2;color:#b91c1c}.success{background:#ecfdf5;color:#047857}
