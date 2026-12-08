@@ -6,6 +6,7 @@ import { hasUnsavedAnnotations } from '../../lib/cs-works/image-annotations-clie
 import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 import type { ReviewFile } from '../../lib/cs-works/image-annotations';
 import ProjectFilePreview from './ProjectFilePreview';
+import { reviewEmailAttachmentType, reviewEmailMaxBytes, reviewEmailMaxFiles } from '../../lib/cs-works/review-email-attachments';
 import ProjectFileShare from './ProjectFileShare';
 const labels = { in_production: '制作中', customer_review: 'お客様確認中', revision: '修正対応中', approved: '承認済み' };
 const stateStyles = {
@@ -27,10 +28,12 @@ function FileActions({ file, editable = false, url: initial }: { file: ReviewFil
   {error && <span role="alert">{error}</span>}
  </div>;
 }
-export default function IllustrationWorkflow({ project, isAdmin = false, customerEditor = false, onProject }: { project: IllustrationProject; isAdmin?: boolean; customerEditor?: boolean; onProject: (p: any) => void }) {
+export default function IllustrationWorkflow({ project, isAdmin = false, customerEditor = false, reviewEmailAttachmentsAllowed = false, onProject }: { project: IllustrationProject; isAdmin?: boolean; customerEditor?: boolean; reviewEmailAttachmentsAllowed?: boolean; onProject: (p: any) => void }) {
  const [context, setContext] = useState<IllustrationContext | null>(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
  const [selected, setSelected] = useState<string[]>([]), [decisions, setDecisions] = useState<Record<string, 'approval' | 'revision_request'>>({}), [comments, setComments] = useState<Record<string, string>>({});
  const [includeExternalShare, setIncludeExternalShare] = useState(false);
+ const [includeReviewAttachments, setIncludeReviewAttachments] = useState(false);
+ useEffect(() => { setIncludeReviewAttachments(false); }, [project.id, reviewEmailAttachmentsAllowed]);
  const [files, setFiles] = useState<Record<string, File | null>>({}), [urls, setUrls] = useState<Record<string, string>>({});
  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
  const pendingFiles = useRef<Record<string, { file: File; requestId: string; path: string; mime: string; uploaded: boolean }>>({});
@@ -72,13 +75,22 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
   if (hasUnsavedAnnotations(project.id)) { setError('未保存の赤入れを保存してから送信してください。'); return; }
   const items = context?.items.filter(i => ids.includes(i.id)) || [];
   if (!items.length) { setError('対象のイラストを選択してください。'); return; }
+  const attach = action === 'start' && isAdmin && reviewEmailAttachmentsAllowed && includeReviewAttachments;
+  if (attach) {
+   const reviewFiles = items.map(i => current(i)?.file);
+   if (reviewFiles.length > reviewEmailMaxFiles || reviewFiles.some(file =>
+    !file || !reviewEmailAttachmentType(file.file_name) || !file.file_size
+   ) || reviewFiles.reduce((total, file) => total + (file?.file_size ?? 0), 0) > reviewEmailMaxBytes) {
+    setError('メール添付はPDF・JPEG・PNGを最大4件、合計8MBまでです。添付を外してリンクだけで送ることもできます。'); return;
+   }
+  }
   const body: Record<string, unknown> = action === 'start' ? { action, ids } : { action, items: items.map(i => ({ illustrationId: i.id, batchId: current(i)?.review_batch_id, action: decisions[reviewKey(i)] || 'approval', comment: comments[reviewKey(i)] || '' })) };
   if (action === 'submit' && items.some(i => decisions[reviewKey(i)] === 'revision_request' && !(comments[reviewKey(i)] || '').trim())) { setError('修正依頼するイラストにコメントを入力してください。'); return; }
   if (!window.confirm(action === 'start' ? `${items.length}点をお客様確認へ送りますか？` : `${items.length}点の確認結果を送信しますか？`)) return;
   setBusy(action); let committed = false;
   try {
    const r = await illustrationRequest<IllustrationResult>(project.id, { ...body, requestId: operationId(body) });
-   committed = true; onProject(r.project); setSelected([]); request.current = null; const sent = await notifyIllustrationResult(project.id, r, action === 'start' && includeExternalShare); if (action === 'start') setIncludeExternalShare(false); await reload();
+   committed = true; onProject(r.project); setSelected([]); request.current = null; const sent = await notifyIllustrationResult(project.id, r, action === 'start' && includeExternalShare, attach); if (action === 'start') { setIncludeExternalShare(false); setIncludeReviewAttachments(false); } await reload();
    setNotice((action === 'start' ? '確認依頼を送信しました。' : '確認結果を保存しました。') + (sent ? '' : 'メール通知のみ失敗しました。'));
   } catch (e) { setError(committed ? '送信内容は保存済みです。「最新の状態を取得」を押してください。' : (e as Error).message); } finally { setBusy(''); }
  }
@@ -96,6 +108,12 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
     {[{ label: '全イラスト', count: context.items.length, color: '#1e40af', background: '#e0ebff', border: '#93b4fb' }, ...(['approved', 'customer_review', 'revision', 'in_production'] as const).map(state => ({ label: labels[state], count: context.items.filter(i => i.state === state).length, ...stateStyles[state] }))].map(stat => <div key={stat.label} style={{ padding: '12px 14px', border: `1px solid ${stat.border}`, borderRadius: 12, background: stat.background, color: stat.color }}><span style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>{stat.label}</span><strong style={{ display: 'block', marginTop: 4, fontSize: 26, lineHeight: 1.3 }}>{stat.count}<span style={{ fontSize: 14, marginLeft: 4 }}>点</span></strong></div>)}
    </div>
    {isAdmin && context.project.status === 'ordered' && <button type="button" disabled={!!busy} onClick={() => setup('begin')}>制作開始</button>}
+   {isAdmin && reviewEmailAttachmentsAllowed && context.items.some(i => selectable(i)) && (
+    <label style={{ display: 'block', marginBottom: 16 }}>
+     <input type="checkbox" checked={includeReviewAttachments} disabled={!!busy} onChange={event => setIncludeReviewAttachments(event.target.checked)} />
+     今回の確認依頼メールに対象ファイルを添付（PDF・JPEG・PNG、最大4件・合計8MB）
+    </label>
+   )}
    <div style={{ display: 'grid', gap: 22 }}>
    {context.items.map(i => { const v = current(i); const canSelect = selectable(i); const canUpload = isAdmin && editableProject && ['in_production', 'revision'].includes(i.state); return <article key={i.id} style={{ minWidth: 0, padding: 'clamp(14px, 3vw, 22px)', border: `2px solid ${selected.includes(i.id) ? '#2563eb' : stateStyles[i.state].border}`, borderLeft: `6px solid ${stateStyles[i.state].border}`, borderRadius: 14, background: '#fff', boxShadow: '0 3px 10px rgba(15, 23, 42, .06)' }}>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', paddingBottom: 14, marginBottom: 14, borderBottom: '1px solid #dbe3ec' }}>

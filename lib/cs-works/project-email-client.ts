@@ -7,7 +7,7 @@ export type EmailMessageFields = {
   email_attachments?: { id: string; name: string }[];
 };
 
-export async function projectEmailRequest<T>(action: string, projectId: string, params: Record<string, string> = {}): Promise<T> {
+export async function projectEmailRequest<T>(action: string, projectId: string, params: Record<string, string | boolean> = {}): Promise<T> {
   const { data } = await getSupabaseBrowserClient().auth.getSession();
   if (!data.session) throw Error('ログインしてください。');
   const response = await fetch('/api/cs-works/project-email', {

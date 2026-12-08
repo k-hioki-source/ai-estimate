@@ -1,3 +1,4 @@
+import { loadReviewEmailAttachments } from '@/lib/cs-works/review-email-attachments-server';
 import { emailDb, emailEnabled, emailMembers, replyAddress } from '@/lib/cs-works/project-email-server';
 import { uuid } from '@/lib/cs-works/invitations-server';
 import { issueProjectFileShares } from '@/lib/cs-works/file-share-server';
@@ -15,6 +16,7 @@ type NotifyBody = {
   illustrationOperationId?: string;
   fileId?: string;
   includeExternalShare?: boolean;
+  includeReviewAttachments?: boolean;
   messageId?: string;
   notifyParticipants?: boolean;
 };
@@ -247,6 +249,23 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    let attachments: CsWorksMailPayload['attachments'];
+    if (body.includeReviewAttachments === true) {
+      if (!isAdmin || !['review_file_uploaded', 'review_requested'].includes(body.type)) {
+        return NextResponse.json({ ok: false, error: '添付できるのは管理者の確認用通知のみです。' }, { status: 403 });
+      }
+      const { data: settings, error: settingsError } = await supabase.from('projects')
+        .select('review_email_attachments_allowed').eq('id', project.id).single();
+      if (settingsError) throw settingsError;
+      if (!settings.review_email_attachments_allowed) {
+        return NextResponse.json({ ok: false, error: 'この案件では確認用データのメール添付が許可されていません。' }, { status: 403 });
+      }
+      attachments = await loadReviewEmailAttachments(supabase, project.id, reviewFiles?.map(file => file.id) ?? []);
+      if (!attachments) {
+        return NextResponse.json({ ok: false, error: 'メール添付はPDF・JPEG・PNGを最大4件、合計8MBまでです。' }, { status: 422 });
+      }
+    }
+
     const { data: customerProfile, error: profileError } = await supabase
       .from('profiles')
       .select('contact_name, email')
@@ -322,6 +341,7 @@ export async function POST(request: NextRequest) {
       message: notificationMessage,
       reviewFiles,
       externalSharePaths,
+      attachments,
       senderName: callerProfile?.contact_name ?? undefined,
       replyAddress: owner ? replyAddress(project.id, owner) : undefined,
       repliesAcceptImages: emailMode === 'attachments',
