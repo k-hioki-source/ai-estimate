@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { EmailBadge, EmailAttachments } from '@/components/cs-works/ProjectMessageEmail';
+import { projectEmailRequest, type EmailMessageFields } from '@/lib/cs-works/project-email-client';
 import { useEffect, useState } from 'react';
 import ProjectImageAnnotations from '@/components/cs-works/ProjectImageAnnotations';
 import { readParticipantInvite, storeParticipantInvite, participantRequest, sharedProjectsPath } from '@/lib/cs-works/participants-client';
@@ -16,7 +18,41 @@ type Project = ProjectSummary & {
  files: ReviewFile[];
 };
 
+type Message = EmailMessageFields & { id: string; message: string; sender_type: string; created_at: string };
+
+function SharedMessages({ projectId }: { projectId: string }) {
+ const [items, setItems] = useState<Message[]>([]);
+ const [error, setError] = useState('');
+ useEffect(() => {
+  let active = true;
+  async function load() {
+   try {
+    const messages = await projectEmailRequest<Message[]>('history', projectId);
+    if (active) { setItems(messages); setError(''); }
+   } catch {
+    if (active) setError('メッセージ履歴を読み込めませんでした。');
+   }
+  }
+  void load();
+  window.addEventListener('focus', load);
+  return () => { active = false; window.removeEventListener('focus', load); };
+ }, [projectId]);
+ if (!error && !items.length) return null;
+ return <section className="dashboardCard">
+  <h2>案件メッセージ</h2>
+  {error && <p role="alert">{error}</p>}
+  <div className="chatList">{items.map(item => <div className="chatRow other" key={item.id}>
+   <div className="chatMeta"><strong>{item.sender_type === 'admin' ? 'クリエイトサポート' : item.email_sender || 'お客様'}</strong>
+    <EmailBadge source={item.email_source} />
+    <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('ja-JP', {timeZone:'Asia/Tokyo'})}</time>
+   </div>
+   <div className="chatBubble">{item.message}<EmailAttachments projectId={projectId} message={item} /></div>
+  </div>)}</div>
+ </section>;
+}
+
 export default function SharedProjectsPage() {
+ const [returnTo, setReturnTo] = useState(sharedProjectsPath);
  const [email, setEmail] = useState('');
  const [token, setToken] = useState('');
  const [project, setProject] = useState<Project | null>(null);
@@ -35,6 +71,7 @@ export default function SharedProjectsPage() {
   }
   setToken(/^[A-Za-z0-9_-]{43}$/.test(fragment) ? fragment : readParticipantInvite());
   const id = new URLSearchParams(location.search).get('project');
+  if (id) setReturnTo(sharedProjectsPath + '?project=' + encodeURIComponent(id));
   void (async () => {
    try {
     const { data } = await getSupabaseBrowserClient().auth.getUser();
@@ -85,7 +122,7 @@ export default function SharedProjectsPage() {
   {error && <p role="alert" className="errorBox">{error}</p>}
   {!ready ? <p>読み込み中…</p> : !email ? <section className="dashboardCard">
    <h2>案件の招待を受け取る</h2><p>招待先と同じメールアドレスでログイン、または会員登録してください。</p>
-   <Link href="/login?returnTo=/mypage/shared-projects">ログイン</Link>{' ／ '}
+   <Link href={'/login?returnTo=' + encodeURIComponent(returnTo)}>ログイン</Link>{' ／ '}
    <Link href="/signup">無料会員登録</Link>
    <p>メール認証後は、元の招待リンクからも再開できます。</p>
   </section> : <>
@@ -100,6 +137,7 @@ export default function SharedProjectsPage() {
    </section>}
    {project && <>
     <p>{project.project_code}</p>
+    <SharedMessages key={project.id} projectId={project.id} />
     <section className="dashboardCard">
      <h2>公開スケジュール</h2>
      {project.phases.length ? <ul>{project.phases.map(p => <li key={p.id}>{p.name}　{p.starts_on} ～ {p.ends_on}　{p.progress}%</li>)}</ul> : <p>公開された工程はありません。</p>}

@@ -394,6 +394,11 @@ export type CsWorksMailPayload = {
   message?: string;
   reviewFiles?: { id: string; file_name: string; mime_type: string | null }[];
   externalSharePaths?: Record<string, string>;
+  projectPageUrl?: string;
+  replyAddress?: string;
+  repliesAcceptImages?: boolean;
+  senderName?: string;
+  idempotencyKey?: string;
 };
 
 export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
@@ -427,9 +432,9 @@ export async function sendCsWorksEmail(payload: CsWorksMailPayload) {
 
     const isQuote = payload.type === 'quote_presented';
     const isReviewRequested = payload.type === 'review_requested';
-    const projectPageUrl = payload.projectId
+    const projectPageUrl = payload.projectPageUrl ?? (payload.projectId
       ? `https://estimate.create-support.co.jp/mypage/projects/${payload.projectId}`
-      : myPageUrl;
+      : myPageUrl);
 
     let subject = `【CS Works】案件のお知らせ（${payload.projectCode}）`;
     let text = '';
@@ -486,7 +491,7 @@ ${projectPageUrl}`;
 ■案件
 ${projectName}
 
-${fileLinks ? `■確認用ファイル（CS Worksへのログインが必要です）\n${fileLinks}\n\n` : ''}${externalSection}${reviewInstructions}■CS Works案件ページ
+${payload.message?.trim() ? `■送信者\n${payload.senderName || '株式会社クリエイトサポート'}\n\n■メッセージ\n${payload.message}\n\n` : ''}${fileLinks ? `■確認用ファイル（CS Worksへのログインが必要です）\n${fileLinks}\n\n` : ''}${externalSection}${reviewInstructions}■CS Works案件ページ
 ${projectPageUrl}`;
     } else if (payload.type === 'delivered') {
       subject = `【CS Works】納品ファイルをご確認ください（${payload.projectCode}）`;
@@ -512,6 +517,9 @@ CS Worksでクリエイトサポートからメッセージが届きました。
 
 ■案件
 ${projectName}
+
+■送信者
+${payload.senderName || '株式会社クリエイトサポート'}
 
 ■メッセージ
 ${payload.message || '-'}
@@ -545,6 +553,13 @@ ${projectName}
 ${projectPageUrl}`;
     }
 
+    if (payload.replyAddress) {
+      text += '\n\nこのメールに直接返信すると、案件のメッセージ履歴に登録されます。';
+      text += payload.repliesAcceptImages
+        ? '\nJPEG・PNG画像も添付できます（各5 MB、最大4件）。その他のファイルはCS Worksからお送りください。'
+        : '\nファイルはCS Worksからお送りください。';
+    }
+
     text += `
 
 ━━━━━━━━━━━━━━━━
@@ -563,8 +578,10 @@ https://www.create-support.co.jp/
       ...notificationAddress(from),
       to: payload.customerEmail,
       subject,
-      text: text + "\n" + notificationFooter,
-    });
+      text: payload.replyAddress ? text : text + "\n" + notificationFooter,
+      ...(payload.replyAddress ? { replyTo: payload.replyAddress } : {}),
+      headers: { 'Auto-Submitted': 'auto-generated', 'X-CSWorks-Notification': '1' },
+    }, payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : undefined);
 
     if (result.error) {
       console.error('CS Works お客様宛てメール送信失敗', result.error);

@@ -17,7 +17,7 @@ export default function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const path = params.get('returnTo') || '';
-    setReturnTo(['/', '/invite', '/mypage/shared-projects', productionConsultationPath].includes(path) || isCsWorksDetailPath(path) || isProjectFilePreviewPath(path) ? path : '/mypage');
+    setReturnTo(['/', '/invite', '/mypage/shared-projects', productionConsultationPath].includes(path) || /^\/mypage\/shared-projects\?project=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(path) || isCsWorksDetailPath(path) || isProjectFilePreviewPath(path) ? path : '/mypage');
   }, []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
