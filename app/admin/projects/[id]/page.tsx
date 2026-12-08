@@ -8,6 +8,7 @@ import ProductionSchedule from '../../../../components/cs-works/ProductionSchedu
 import { scheduleEnabled } from '../../../../lib/cs-works/schedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
 import { reviewEmailAttachmentType, reviewEmailMaxBytes } from '@/lib/cs-works/review-email-attachments';
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import IllustrationWorkflow from '../../../../components/cs-works/IllustrationWorkflow';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
 import FormalQuoteEditor from '../../../../components/cs-works/FormalQuoteEditor';
@@ -1201,12 +1202,12 @@ export default function AdminPage() {
                 ) : null}
 
                 {project.review_email_attachments_allowed !== undefined && project.status !== 'cancelled' && (
-                  <label>
-                    <input type="checkbox" checked={project.review_email_attachments_allowed}
-                      disabled={savingReviewAttachmentPolicy || uploadingProjectId === project.id}
-                      onChange={event => void setReviewAttachmentPolicy(project.id, event.target.checked)} />
-                    この案件で確認用データのメール添付を許可
-                  </label>
+                  <CheckboxRow checked={project.review_email_attachments_allowed}
+                    disabled={savingReviewAttachmentPolicy || uploadingProjectId === project.id}
+                    onChange={event => void setReviewAttachmentPolicy(project.id, event.target.checked)}
+                    description="オンにすると、確認通知を送るときに添付するか選べます。オフの場合はプレビューリンクを送ります。">
+                    この案件の確認用ファイルをメールに添付できるようにする
+                  </CheckboxRow>
                 )}
 
                 {(project.illustration_workflow || (illustrationsEnabled && !!project.formal_quote_id && !['quote_requested', 'quote_reviewing', 'quote_presented', 'cancelled'].includes(project.status))) ? <IllustrationWorkflow project={project} isAdmin reviewEmailAttachmentsAllowed={project.review_email_attachments_allowed} onProject={updated => { setProjects(xs => xs.map(x => x.id === updated.id ? { ...x, ...updated } : x)); void reviewContext.reload(); }} /> : <>
@@ -1239,16 +1240,18 @@ export default function AdminPage() {
                     <div className="uploadPanel">
                       <strong>お客様確認用ファイル</strong>
                       <p>画像・PDFなどをアップロードできます（最大50MB）。</p>
-                      {project.review_email_attachments_allowed && <label>
-                        <input type="checkbox" checked={!!selectedFiles[project.id] && reviewAttachmentFile === selectedFiles[project.id]}
-                          disabled={!selectedFiles[project.id] || uploadingProjectId === project.id || savingReviewAttachmentPolicy}
-                          onChange={event => setReviewAttachmentFile(event.target.checked ? selectedFiles[project.id] : null)} />
-                        今回の通知メールにこのファイルを添付（PDF・JPEG・PNG、8MBまで）
-                      </label>}
-                      <label>
-                        <input type="checkbox" checked={includeExternalShare} disabled={uploadingProjectId === project.id} onChange={event => setIncludeExternalShare(event.target.checked)} />
-                        メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）
-                      </label>
+                      {project.review_email_attachments_allowed && <CheckboxRow
+                        checked={!!selectedFiles[project.id] && reviewAttachmentFile === selectedFiles[project.id]}
+                        disabled={!selectedFiles[project.id] || uploadingProjectId === project.id || savingReviewAttachmentPolicy}
+                        onChange={event => setReviewAttachmentFile(event.target.checked ? selectedFiles[project.id] : null)}
+                        description={selectedFiles[project.id] ? 'PDF・JPEG・PNG、8MBまで。プレビューリンクも付きます。' : '先にアップロードするファイルを選んでください。'}>
+                        今回の通知メールにファイルを添付する
+                      </CheckboxRow>}
+                      <CheckboxRow checked={includeExternalShare} disabled={uploadingProjectId === project.id}
+                        onChange={event => setIncludeExternalShare(event.target.checked)}
+                        description="リンクを知っている方がログインなしで閲覧できます。有効期間は7日間です。">
+                        メールにエンドクライアント向け共有リンクを付ける
+                      </CheckboxRow>
                       <div className="uploadControls">
                         <input
                           type="file"
@@ -1327,16 +1330,18 @@ export default function AdminPage() {
                     <div className="uploadPanel">
                       <strong>修正版ファイル</strong>
                       <p>修正した画像・PDFなどをアップロードできます（最大50MB）。</p>
-                      {project.review_email_attachments_allowed && <label>
-                        <input type="checkbox" checked={!!selectedFiles[project.id] && reviewAttachmentFile === selectedFiles[project.id]}
-                          disabled={!selectedFiles[project.id] || uploadingProjectId === project.id || savingReviewAttachmentPolicy}
-                          onChange={event => setReviewAttachmentFile(event.target.checked ? selectedFiles[project.id] : null)} />
-                        今回の通知メールにこのファイルを添付（PDF・JPEG・PNG、8MBまで）
-                      </label>}
-                      <label>
-                        <input type="checkbox" checked={includeExternalShare} disabled={uploadingProjectId === project.id} onChange={event => setIncludeExternalShare(event.target.checked)} />
-                        メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）
-                      </label>
+                      {project.review_email_attachments_allowed && <CheckboxRow
+                        checked={!!selectedFiles[project.id] && reviewAttachmentFile === selectedFiles[project.id]}
+                        disabled={!selectedFiles[project.id] || uploadingProjectId === project.id || savingReviewAttachmentPolicy}
+                        onChange={event => setReviewAttachmentFile(event.target.checked ? selectedFiles[project.id] : null)}
+                        description={selectedFiles[project.id] ? 'PDF・JPEG・PNG、8MBまで。プレビューリンクも付きます。' : '先にアップロードするファイルを選んでください。'}>
+                        今回の通知メールにファイルを添付する
+                      </CheckboxRow>}
+                      <CheckboxRow checked={includeExternalShare} disabled={uploadingProjectId === project.id}
+                        onChange={event => setIncludeExternalShare(event.target.checked)}
+                        description="リンクを知っている方がログインなしで閲覧できます。有効期間は7日間です。">
+                        メールにエンドクライアント向け共有リンクを付ける
+                      </CheckboxRow>
                       <div className="uploadControls">
                         <input
                           type="file"
@@ -1539,10 +1544,11 @@ export default function AdminPage() {
                       <option value="attachments">本文と添付画像を取り込む</option>
                     </select>
                   </label>}
-                  {project.email_mode && project.email_mode !== 'off' && <label>
-                    <input type="checkbox" checked={notifyParticipants} disabled={sendingChat || !!emailRetry} onChange={event => setNotifyParticipants(event.target.checked)} />
-                    登録済みの案件参加者にもメールを送信
-                  </label>}
+                  {project.email_mode && project.email_mode !== 'off' && <CheckboxRow checked={notifyParticipants}
+                    disabled={sendingChat || !!emailRetry} onChange={event => setNotifyParticipants(event.target.checked)}
+                    description="案件の依頼者に加え、登録済みの参加者にも今回のメッセージをメールで送ります。">
+                    登録済みの案件参加者にもメールを送る
+                  </CheckboxRow>}
                   {project.email_mode && project.email_mode !== 'off' && <small>参加済みのメンバーは、共有案件でこの案件のメッセージ履歴を閲覧できます。</small>}
                   <textarea
                     value={chatText}

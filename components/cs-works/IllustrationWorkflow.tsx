@@ -1,4 +1,5 @@
 'use client';
+import CheckboxRow from '@/components/cs-works/CheckboxRow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { illustrationsEnabled, type Illustration, type IllustrationContext, type IllustrationProject, type IllustrationResult } from '../../lib/cs-works/illustrations';
 import { illustrationRequest, notifyIllustrationResult } from '../../lib/cs-works/illustrations-client';
@@ -109,15 +110,16 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
    </div>
    {isAdmin && context.project.status === 'ordered' && <button type="button" disabled={!!busy} onClick={() => setup('begin')}>制作開始</button>}
    {isAdmin && reviewEmailAttachmentsAllowed && context.items.some(i => selectable(i)) && (
-    <label style={{ display: 'block', marginBottom: 16 }}>
-     <input type="checkbox" checked={includeReviewAttachments} disabled={!!busy} onChange={event => setIncludeReviewAttachments(event.target.checked)} />
-     今回の確認依頼メールに対象ファイルを添付（PDF・JPEG・PNG、最大4件・合計8MB）
-    </label>
+    <CheckboxRow checked={includeReviewAttachments} disabled={!!busy}
+     onChange={event => setIncludeReviewAttachments(event.target.checked)}
+     description="PDF・JPEG・PNGを最大4件、合計8MBまで。プレビューリンクも付きます。">
+     今回の確認依頼メールに対象ファイルを添付する
+    </CheckboxRow>
    )}
    <div style={{ display: 'grid', gap: 22 }}>
    {context.items.map(i => { const v = current(i); const canSelect = selectable(i); const canUpload = isAdmin && editableProject && ['in_production', 'revision'].includes(i.state); return <article key={i.id} style={{ minWidth: 0, padding: 'clamp(14px, 3vw, 22px)', border: `2px solid ${selected.includes(i.id) ? '#2563eb' : stateStyles[i.state].border}`, borderLeft: `6px solid ${stateStyles[i.state].border}`, borderRadius: 14, background: '#fff', boxShadow: '0 3px 10px rgba(15, 23, 42, .06)' }}>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', paddingBottom: 14, marginBottom: 14, borderBottom: '1px solid #dbe3ec' }}>
-     {canSelect && <input type="checkbox" style={{ width: 20, height: 20, accentColor: '#2563eb', flexShrink: 0 }} aria-label={`${i.number} ${i.name}を選択`} checked={selected.includes(i.id)} disabled={!!busy} onChange={e => setSelected(xs => e.target.checked ? [...xs, i.id] : xs.filter(id => id !== i.id))} />}
+     {canSelect && <CheckboxRow accessibleLabel={`${i.number} ${i.name}を選択`} checked={selected.includes(i.id)} disabled={!!busy} onChange={e => setSelected(xs => e.target.checked ? [...xs, i.id] : xs.filter(id => id !== i.id))}>選択</CheckboxRow>}
      <strong style={{ overflowWrap: 'anywhere', fontSize: 18, color: '#0f172a' }}>{i.number} {i.name}</strong><span style={{ background: stateStyles[i.state].background, color: stateStyles[i.state].color, border: `1px solid ${stateStyles[i.state].border}`, fontWeight: 700, fontSize: 13, padding: '5px 10px', borderRadius: 999 }}>{labels[i.state]}</span>{v && <span>第{v.revision}稿</span>}
     </div>
     {v ? <FileActions key={v.file_id} file={v.file} url={urls[v.file.storage_path]} editable={customerEditor && !isAdmin && i.state === 'customer_review' && v.review?.state === 'open'} /> : <p>確認用ファイルはまだありません。</p>}
@@ -131,7 +133,10 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
     {i.versions.length > 0 && <details style={{ marginTop: 12 }}><summary>稿・修正指示の履歴</summary>{i.versions.map(old => <div key={old.id} style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}><strong>第{old.revision}稿</strong><span> ／ {old.review?.state === 'approval' ? '承認済み' : old.review?.state === 'revision_request' ? '修正依頼済み' : old.review?.state === 'open' ? '確認中' : '確認依頼前'}</span><FileActions file={old.file} /></div>)}</details>}
    </article>; })}
    </div>
-   {isAdmin && context.items.some(i => selectable(i)) && <label style={{ display: 'block', marginTop: 16 }}><input type="checkbox" checked={includeExternalShare} disabled={!!busy} onChange={event => setIncludeExternalShare(event.target.checked)} /> メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）</label>}
+   {isAdmin && context.items.some(i => selectable(i)) && <CheckboxRow checked={includeExternalShare} disabled={!!busy} onChange={event => setIncludeExternalShare(event.target.checked)}
+    description="リンクを知っている方がログインなしで閲覧できます。有効期間は7日間です。">
+    メールにエンドクライアント向け共有リンクを付ける
+   </CheckboxRow>}
    {context.items.some(i => selectable(i)) && <button type="button" disabled={!!busy || !selected.length} onClick={() => send(isAdmin ? 'start' : 'submit', selected)} style={{ marginTop: 16, background: '#1d4ed8', color: '#fff', padding: '12px 18px', border: 0, borderRadius: 10 }}>{isAdmin ? '選択したイラストの確認を依頼' : '選択したイラストの確認結果を送信'}（{selected.length}点）</button>}
   </>}
   {error && context && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}{notice && <p role="status">{notice}</p>}
