@@ -1,3 +1,5 @@
+import { emailDb, emailEnabled, emailMembers, replyAddress } from '@/lib/cs-works/project-email-server';
+import { uuid } from '@/lib/cs-works/invitations-server';
 import { issueProjectFileShares } from '@/lib/cs-works/file-share-server';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,6 +15,8 @@ type NotifyBody = {
   illustrationOperationId?: string;
   fileId?: string;
   includeExternalShare?: boolean;
+  messageId?: string;
+  notifyParticipants?: boolean;
 };
 
 const allowedTypes: CsWorksMailPayload['type'][] = [
@@ -89,7 +93,7 @@ export async function POST(request: NextRequest) {
 
     const { data: callerProfile } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role,contact_name')
       .eq('id', user.id)
       .single();
 
@@ -274,7 +278,38 @@ export async function POST(request: NextRequest) {
       externalSharePaths = Object.fromEntries(shares.map(share => [share.fileId, share.path]));
     }
 
-    const result = await sendCsWorksEmail({
+    let server: ReturnType<typeof emailDb> | undefined;
+    let emailMode: string | undefined;
+    if (emailEnabled() && isAdmin) {
+      server = emailDb();
+      const { data, error } = await server.from('projects').select('email_mode').eq('id', project.id).single();
+      if (error) throw error;
+      emailMode = data.email_mode;
+    }
+
+    const adminMessage = body.type === 'admin_message' && uuid(body.messageId);
+    if (body.type === 'admin_message' && body.messageId && !adminMessage) {
+      return NextResponse.json({ ok: false, error: 'Invalid message ID' }, { status: 400 });
+    }
+    if (adminMessage) {
+      const { data, error } = await supabase.from('project_messages').select('message,created_at')
+        .eq('project_id', project.id).eq('id', body.messageId).eq('user_id', user.id)
+        .eq('sender_type', 'admin').eq('message_type', 'message').maybeSingle();
+      if (error) throw error;
+      if (!data) return NextResponse.json({ ok: false, error: 'Message not found' }, { status: 404 });
+      // Leave a margin inside Resend's 24-hour deduplication window.
+      if (Date.now() - Date.parse(data.created_at) >= 23 * 60 * 60 * 1000) {
+        return NextResponse.json({ ok: false, error: 'Email retry window expired' }, { status: 409 });
+      }
+      notificationMessage = data.message;
+    }
+
+    const members = server && emailMode && emailMode !== 'off' ? await emailMembers(server, project.id) : [];
+    const owner = members.find(member => member.is_owner);
+    if (body.notifyParticipants === true && (!adminMessage || !owner || !replyAddress(project.id, owner))) {
+      return NextResponse.json({ ok: false, error: 'Participant email is unavailable' }, { status: 409 });
+    }
+    const payload: CsWorksMailPayload = {
       type: body.type,
       projectCode: project.project_code,
       projectId: project.id,
@@ -287,7 +322,31 @@ export async function POST(request: NextRequest) {
       message: notificationMessage,
       reviewFiles,
       externalSharePaths,
-    });
+      senderName: callerProfile?.contact_name ?? undefined,
+      replyAddress: owner ? replyAddress(project.id, owner) : undefined,
+      repliesAcceptImages: emailMode === 'attachments',
+      idempotencyKey: adminMessage ? `csworks/${body.messageId}/${project.user_id}` : undefined,
+    };
+
+    if (owner && payload.replyAddress) payload.customerEmail = owner.email;
+    const guests = adminMessage && body.notifyParticipants === true ? members.filter(member => !member.is_owner) : [];
+    const results = await Promise.all([
+      sendCsWorksEmail(payload),
+      ...guests.map(member => sendCsWorksEmail({
+        ...payload,
+        customerName: undefined,
+        customerEmail: member.email,
+        replyAddress: replyAddress(project.id, member),
+        projectPageUrl: `https://estimate.create-support.co.jp/mypage/shared-projects?project=${project.id}`,
+        idempotencyKey: `csworks/${body.messageId}/${member.id}`,
+      })),
+    ]);
+    const result = { ok: results.every(item => item.ok) };
+    if (server && adminMessage && results.some(item => item.ok)) {
+      const { error } = await server.from('project_messages').update({ email_source: 'outgoing' })
+        .eq('project_id', project.id).eq('id', body.messageId);
+      if (error) throw error;
+    }
 
     if (!result.ok) {
       if (shareAdmin) {

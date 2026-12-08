@@ -1,4 +1,8 @@
 'use client';
+
+import { EmailBadge, EmailAttachments } from '@/components/cs-works/ProjectMessageEmail';
+import { projectEmailRequest, type EmailMessageFields, type EmailMode } from '@/lib/cs-works/project-email-client';
+
 import ProjectParticipants from '@/components/cs-works/ProjectParticipants';
 import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
 import { scheduleEnabled } from '../../../../lib/cs-works/schedule';
@@ -19,7 +23,7 @@ import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '../../../../lib/supabase/client';
 import type { Database } from '../../../../lib/supabase/database.types';
 
-type Project = { coupon_zero_delivery?: boolean } & Omit<Database['public']['Tables']['projects']['Row'], 'status'> & {
+type Project = { coupon_zero_delivery?: boolean; email_mode?: EmailMode } & Omit<Database['public']['Tables']['projects']['Row'], 'status'> & {
   status:
     | Database['public']['Tables']['projects']['Row']['status']
     | 'approved'
@@ -43,7 +47,7 @@ type ProjectFile = {
   signed_url?: string | null;
 };
 
-type ProjectMessage = {
+type ProjectMessage = EmailMessageFields & {
   id: string;
   project_id: string;
   user_id: string;
@@ -134,7 +138,8 @@ async function sendCsWorksNotification(
   projectId: string,
   message?: string,
   fileId?: string,
-  includeExternalShare = false
+  includeExternalShare = false,
+  mail?: { messageId: string; notifyParticipants: boolean }
 ) {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
@@ -146,7 +151,7 @@ async function sendCsWorksNotification(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({ type, projectId, message, fileId, includeExternalShare }),
+    body: JSON.stringify({ type, projectId, message, fileId, includeExternalShare, ...mail }),
   });
 
   if (!response.ok) {
@@ -184,6 +189,9 @@ export default function AdminPage() {
   const [chatText, setChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [chatError, setChatError] = useState('');
+  const [savingEmailMode, setSavingEmailMode] = useState(false);
+  const [notifyParticipants, setNotifyParticipants] = useState(false);
+  const [emailRetry, setEmailRetry] = useState<{ projectId: string; messageId: string; notifyParticipants: boolean } | null>(null);
 
   const [forms, setForms] = useState<
     Record<
@@ -757,6 +765,40 @@ export default function AdminPage() {
     }
   }
 
+  async function changeEmailMode(projectId: string, mode: EmailMode) {
+    setSavingEmailMode(true);
+    setChatError('');
+    try {
+      await projectEmailRequest('settings', projectId, { mode });
+      setProjects(current => current.map(project => project.id === projectId ? { ...project, email_mode: mode } : project));
+      setNotifyParticipants(false);
+    } catch (error) {
+      setChatError((error as Error).message);
+    } finally {
+      setSavingEmailMode(false);
+    }
+  }
+
+  async function mailProjectMessage(mail: NonNullable<typeof emailRetry>, text?: string) {
+    try {
+      if (await sendCsWorksNotification(getSupabaseBrowserClient(), 'admin_message', mail.projectId, text, undefined, false, mail)) {
+        setEmailRetry(null);
+        setChatError('');
+        const supabase = getSupabaseBrowserClient();
+        const { data } = await (supabase.from('project_messages' as any) as any).select('*').eq('id', mail.messageId).maybeSingle();
+        if (data) setProjectMessages(current => ({
+          ...current,
+          [mail.projectId]: (current[mail.projectId] ?? []).map(item => item.id === data.id ? data : item),
+        }));
+        return;
+      }
+    } catch {
+      // The saved message can be reused for retry.
+    }
+    setEmailRetry(mail);
+    setChatError('メッセージを保存しました。一部またはすべてのメール送信を確認できませんでした。');
+  }
+
   async function sendProjectMessage(project: ProjectWithData) {
     if (!user || sendingChat) return;
     const text = chatText.trim();
@@ -780,11 +822,10 @@ export default function AdminPage() {
       .select('*')
       .single();
 
-    setSendingChat(false);
-
     if (sendError) {
       console.error('Project message send error:', sendError);
       setChatError('メッセージを送信できませんでした。');
+      setSendingChat(false);
       return;
     }
 
@@ -794,15 +835,12 @@ export default function AdminPage() {
     }));
     setChatText('');
 
-    const mailSent = await sendCsWorksNotification(
-      supabase,
-      'admin_message',
-      project.id,
-      text
-    );
-    if (!mailSent) {
-      console.error('Admin message email notification failed.');
-    }
+    await mailProjectMessage({
+      projectId: project.id,
+      messageId: data.id,
+      notifyParticipants: Boolean(project.email_mode && project.email_mode !== 'off' && notifyParticipants),
+    }, text);
+    setSendingChat(false);
   }
 
   if (loading) {
@@ -1432,10 +1470,11 @@ export default function AdminPage() {
                         return (
                           <div className={`chatRow ${mine ? 'mine' : 'other'}`} key={item.id}>
                             <div className="chatMeta">
-                              <strong>{item.sender_type === 'admin' ? 'クリエイトサポート' : 'お客様'}</strong>
+                              <strong>{item.sender_type === 'admin' ? 'クリエイトサポート' : item.email_sender || 'お客様'}</strong>
+                              <EmailBadge source={item.email_source} />
                               <span>{formatDate(item.created_at)}</span>
                             </div>
-                            <div className="chatBubble">{item.message}</div>
+                            <div className="chatBubble">{item.message}<EmailAttachments projectId={item.project_id} message={item} /></div>
                           </div>
                         );
                       })
@@ -1445,17 +1484,36 @@ export default function AdminPage() {
                 </div>
 
                 <div className="chatComposer">
+                  {project.email_mode !== undefined && <label>
+                    この案件のメール返信
+                    <select value={project.email_mode} disabled={savingEmailMode || sendingChat || !!emailRetry} onChange={event => void changeEmailMode(project.id, event.target.value as EmailMode)}>
+                      <option value="off">受け付けない</option>
+                      <option value="text">本文のみ取り込む</option>
+                      <option value="attachments">本文と添付画像を取り込む</option>
+                    </select>
+                  </label>}
+                  {project.email_mode && project.email_mode !== 'off' && <label>
+                    <input type="checkbox" checked={notifyParticipants} disabled={sendingChat || !!emailRetry} onChange={event => setNotifyParticipants(event.target.checked)} />
+                    登録済みの案件参加者にもメールを送信
+                  </label>}
+                  {project.email_mode && project.email_mode !== 'off' && <small>参加済みのメンバーは、共有案件でこの案件のメッセージ履歴を閲覧できます。</small>}
                   <textarea
                     value={chatText}
                     onChange={(e) => setChatText(e.target.value)}
                     placeholder="お客様への連絡事項を入力してください。"
                     rows={4}
                   />
-                  {chatError ? <div className="chatError">{chatError}</div> : null}
+                  {chatError ? <div className="chatError" role="alert">{chatError}</div> : null}
+                  {emailRetry?.projectId === project.id && <div><button type="button" disabled={sendingChat} onClick={async () => {
+                    setSendingChat(true);
+                    await mailProjectMessage(emailRetry);
+                    setSendingChat(false);
+                  }}>メール送信を再試行</button>{' '}
+                  <button type="button" disabled={sendingChat} onClick={() => { setEmailRetry(null); setChatError(''); }}>再試行を閉じる</button></div>}
                   <button
                     type="button"
                     className="primaryButton"
-                    disabled={sendingChat || !chatText.trim()}
+                    disabled={sendingChat || !!emailRetry || !chatText.trim()}
                     onClick={() => sendProjectMessage(project)}
                   >
                     {sendingChat ? '送信中…' : 'メッセージを送信'}

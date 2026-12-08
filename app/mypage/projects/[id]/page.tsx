@@ -1,4 +1,8 @@
 'use client';
+
+import { EmailBadge, EmailAttachments } from '@/components/cs-works/ProjectMessageEmail';
+import type { EmailMessageFields } from '@/lib/cs-works/project-email-client';
+
 import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
 import {scheduleEnabled} from '../../../../lib/cs-works/schedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
@@ -39,7 +43,7 @@ type ProjectFile = {
   file_type: 'reference' | 'review' | 'revision' | 'delivery';
   created_at: string; signed_url?: string | null;
 };
-type ProjectMessage = {
+type ProjectMessage = EmailMessageFields & {
   id: string; project_id: string; user_id: string; message: string;
   message_type: 'message' | 'revision_request' | 'approval' | 'system';
   sender_type: 'customer' | 'admin' | 'system';
@@ -1639,9 +1643,10 @@ async function submitProjectReview(project: Project, action: 'approval' | 'revis
                           <div className={`chatRow ${mine ? 'mine' : 'other'}`} key={item.id}>
                             <div className="chatMeta">
                               <strong>{item.sender_type === 'customer' ? 'お客様' : 'クリエイトサポート'}</strong>
+                              <EmailBadge source={item.email_source} />
                               <span>{formatDate(item.created_at)}</span>
                             </div>
-                            <div className="chatBubble">{item.message}</div>
+                            <div className="chatBubble">{item.message}<EmailAttachments projectId={item.project_id} message={item} /></div>
                           </div>
                         );
                       })
