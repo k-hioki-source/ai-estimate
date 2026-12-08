@@ -7,6 +7,7 @@ import ProjectParticipants from '@/components/cs-works/ProjectParticipants';
 import ProductionSchedule from '../../../../components/cs-works/ProductionSchedule';
 import { scheduleEnabled } from '../../../../lib/cs-works/schedule';
 import IllustrationDelivery from '../../../../components/cs-works/IllustrationDelivery';
+import { reviewEmailAttachmentType, reviewEmailMaxBytes } from '@/lib/cs-works/review-email-attachments';
 import IllustrationWorkflow from '../../../../components/cs-works/IllustrationWorkflow';
 import { illustrationsEnabled } from '../../../../lib/cs-works/illustrations';
 import FormalQuoteEditor from '../../../../components/cs-works/FormalQuoteEditor';
@@ -23,7 +24,7 @@ import type { User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '../../../../lib/supabase/client';
 import type { Database } from '../../../../lib/supabase/database.types';
 
-type Project = { coupon_zero_delivery?: boolean; email_mode?: EmailMode } & Omit<Database['public']['Tables']['projects']['Row'], 'status'> & {
+type Project = { coupon_zero_delivery?: boolean; email_mode?: EmailMode; review_email_attachments_allowed?: boolean } & Omit<Database['public']['Tables']['projects']['Row'], 'status'> & {
   status:
     | Database['public']['Tables']['projects']['Row']['status']
     | 'approved'
@@ -139,7 +140,7 @@ async function sendCsWorksNotification(
   message?: string,
   fileId?: string,
   includeExternalShare = false,
-  mail?: { messageId: string; notifyParticipants: boolean }
+  mail?: { messageId: string; notifyParticipants: boolean; includeReviewAttachments?: never } | { includeReviewAttachments: boolean }
 ) {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
@@ -185,6 +186,8 @@ export default function AdminPage() {
   const referenceInput = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File | null>>({});
   const [includeExternalShare, setIncludeExternalShare] = useState(false);
+  const [reviewAttachmentFile, setReviewAttachmentFile] = useState<File | null>(null);
+  const [savingReviewAttachmentPolicy, setSavingReviewAttachmentPolicy] = useState(false);
   const [uploadingProjectId, setUploadingProjectId] = useState<string | null>(null);
   const [chatText, setChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
@@ -679,6 +682,13 @@ export default function AdminPage() {
       return;
     }
 
+    const attach = (fileType === 'review' || fileType === 'revision')
+      && project.review_email_attachments_allowed === true && reviewAttachmentFile === file;
+    if (attach && (!reviewEmailAttachmentType(file.name) || file.size < 1 || file.size > reviewEmailMaxBytes)) {
+      setError('メール添付は8MB以下のPDF・JPEG・PNGに対応しています。');
+      return;
+    }
+
     setUploadingProjectId(project.id);
     setMessage('');
     setError('');
@@ -752,8 +762,9 @@ export default function AdminPage() {
         return;
       }
 
-      const mailSent = await sendCsWorksNotification(supabase, 'review_file_uploaded', project.id, undefined, newFile.id, includeExternalShare);
+      const mailSent = await sendCsWorksNotification(supabase, 'review_file_uploaded', project.id, undefined, newFile.id, includeExternalShare, { includeReviewAttachments: attach });
       setIncludeExternalShare(false);
+      setReviewAttachmentFile(null);
       setMessage(mailSent
         ? '確認ファイルをアップロードし、お客様へメール通知しました。'
         : '確認ファイルをアップロードしました。メール通知のみ失敗しました。');
@@ -762,6 +773,21 @@ export default function AdminPage() {
       setMessage('確認ファイルをアップロードしました。メール通知のみ失敗しました。');
     } finally {
       setUploadingProjectId(null);
+    }
+  }
+
+  async function setReviewAttachmentPolicy(projectId: string, allowed: boolean) {
+    setSavingReviewAttachmentPolicy(true);
+    setError('');
+    try {
+      await projectEmailRequest('outbound-attachments', projectId, { allowed });
+      setProjects(current => current.map(project => project.id === projectId
+        ? { ...project, review_email_attachments_allowed: allowed } : project));
+      setReviewAttachmentFile(null);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setSavingReviewAttachmentPolicy(false);
     }
   }
 
@@ -1174,7 +1200,16 @@ export default function AdminPage() {
                   </div>
                 ) : null}
 
-                {(project.illustration_workflow || (illustrationsEnabled && !!project.formal_quote_id && !['quote_requested', 'quote_reviewing', 'quote_presented', 'cancelled'].includes(project.status))) ? <IllustrationWorkflow project={project} isAdmin onProject={updated => { setProjects(xs => xs.map(x => x.id === updated.id ? { ...x, ...updated } : x)); void reviewContext.reload(); }} /> : <>
+                {project.review_email_attachments_allowed !== undefined && project.status !== 'cancelled' && (
+                  <label>
+                    <input type="checkbox" checked={project.review_email_attachments_allowed}
+                      disabled={savingReviewAttachmentPolicy || uploadingProjectId === project.id}
+                      onChange={event => void setReviewAttachmentPolicy(project.id, event.target.checked)} />
+                    この案件で確認用データのメール添付を許可
+                  </label>
+                )}
+
+                {(project.illustration_workflow || (illustrationsEnabled && !!project.formal_quote_id && !['quote_requested', 'quote_reviewing', 'quote_presented', 'cancelled'].includes(project.status))) ? <IllustrationWorkflow project={project} isAdmin reviewEmailAttachmentsAllowed={project.review_email_attachments_allowed} onProject={updated => { setProjects(xs => xs.map(x => x.id === updated.id ? { ...x, ...updated } : x)); void reviewContext.reload(); }} /> : <>
                 {project.status === 'ordered' ? (
                   <div className="stateCard attention">
                     <strong>お客様から発注されました</strong>
@@ -1204,6 +1239,12 @@ export default function AdminPage() {
                     <div className="uploadPanel">
                       <strong>お客様確認用ファイル</strong>
                       <p>画像・PDFなどをアップロードできます（最大50MB）。</p>
+                      {project.review_email_attachments_allowed && <label>
+                        <input type="checkbox" checked={!!selectedFiles[project.id] && reviewAttachmentFile === selectedFiles[project.id]}
+                          disabled={!selectedFiles[project.id] || uploadingProjectId === project.id || savingReviewAttachmentPolicy}
+                          onChange={event => setReviewAttachmentFile(event.target.checked ? selectedFiles[project.id] : null)} />
+                        今回の通知メールにこのファイルを添付（PDF・JPEG・PNG、8MBまで）
+                      </label>}
                       <label>
                         <input type="checkbox" checked={includeExternalShare} disabled={uploadingProjectId === project.id} onChange={event => setIncludeExternalShare(event.target.checked)} />
                         メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）
@@ -1286,6 +1327,12 @@ export default function AdminPage() {
                     <div className="uploadPanel">
                       <strong>修正版ファイル</strong>
                       <p>修正した画像・PDFなどをアップロードできます（最大50MB）。</p>
+                      {project.review_email_attachments_allowed && <label>
+                        <input type="checkbox" checked={!!selectedFiles[project.id] && reviewAttachmentFile === selectedFiles[project.id]}
+                          disabled={!selectedFiles[project.id] || uploadingProjectId === project.id || savingReviewAttachmentPolicy}
+                          onChange={event => setReviewAttachmentFile(event.target.checked ? selectedFiles[project.id] : null)} />
+                        今回の通知メールにこのファイルを添付（PDF・JPEG・PNG、8MBまで）
+                      </label>}
                       <label>
                         <input type="checkbox" checked={includeExternalShare} disabled={uploadingProjectId === project.id} onChange={event => setIncludeExternalShare(event.target.checked)} />
                         メールにエンドクライアント向け共有リンクを付ける（ログイン不要・7日間）

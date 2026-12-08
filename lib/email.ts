@@ -394,6 +394,7 @@ export type CsWorksMailPayload = {
   message?: string;
   reviewFiles?: { id: string; file_name: string; mime_type: string | null }[];
   externalSharePaths?: Record<string, string>;
+  attachments?: { filename: string; content: string; contentType: string }[];
   projectPageUrl?: string;
   replyAddress?: string;
   repliesAcceptImages?: boolean;
@@ -580,6 +581,7 @@ https://www.create-support.co.jp/
       subject,
       text: payload.replyAddress ? text : text + "\n" + notificationFooter,
       ...(payload.replyAddress ? { replyTo: payload.replyAddress } : {}),
+      ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
       headers: { 'Auto-Submitted': 'auto-generated', 'X-CSWorks-Notification': '1' },
     }, payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : undefined);
 

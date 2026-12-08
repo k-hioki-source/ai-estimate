@@ -7,11 +7,18 @@ export async function POST(request: NextRequest) {
     const input = await body(request, 4096);
     const { action, projectId } = input;
     if (!uuid(projectId)) return failure('22023');
-    const manage = action === 'settings';
+    const manage = action === 'settings' || action === 'outbound-attachments';
     const identity = await actor(request, manage);
     if (!identity) return failure('42501');
     const { db } = identity;
 
+    if (action === 'outbound-attachments') {
+      if (typeof input.allowed !== 'boolean') return failure('22023');
+      const { data, error } = await emailDb().from('projects')
+        .update({ review_email_attachments_allowed: input.allowed })
+        .eq('id', projectId).select('id').single();
+      return error || !data ? failure() : reply({ ok: true });
+    }
     if (manage) {
       if (!emailEnabled()) return reply({ error: 'メール連携は準備中です。' }, 409);
       const mode = input.mode;
