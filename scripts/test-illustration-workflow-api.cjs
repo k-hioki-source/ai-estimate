@@ -8,6 +8,7 @@ function load(state={}){const calls=[],mails=[],shares=[],revoked=[];let authCal
  update(){return chain},maybeSingle:async()=>({data:state.missingFile?null:{id:uid(30),file_name:'第2稿.png',mime_type:'image/png'}}),single:async()=>({error:null,data:table==='profiles'?{role:state.admin?'admin':'customer',contact_name:'Synthetic',email:'synthetic@example.test'}:table==='projects'?{id:uid(11),project_code:'TEST',user_id:uid(1),title:'Synthetic',status:state.status||'customer_review'}:table==='project_illustration_operations'?(state.missingOperation?null:{project_id:state.wrongProject?uid(12):uid(11),actor_id:state.wrongActor?uid(2):uid(1),notification_type:state.notifType||'revision_requested',message_id:uid(99)}):{message:'Stored immutable review',contact_name:'Synthetic',email:'synthetic@example.test'}})};calls.push(table);return chain}};
  const response={NextResponse:{json:(body,opts)=>({body,...opts,status:opts?.status||200})}};
  const require=n=>n==='next/server'?response:n==='@supabase/supabase-js'?{createClient:()=>db}:n==='@/lib/email'?{sendCsWorksEmail:async b=>{mails.push(b);return{ok:!state.mailFails}}}
+ :n==='@/lib/cs-works/project-email-server'?{emailEnabled:()=>false}
  :n==='@/lib/cs-works/file-share-server'?{issueProjectFileShares:async (_,projectId,actorId,fileIds)=>{
   shares.push({projectId,actorId,fileIds});return [{id:uid(40),fileId:uid(30),path:'/api/cs-works/file-share/fixture'}];
  }}:domain;
