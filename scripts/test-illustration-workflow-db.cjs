@@ -29,6 +29,7 @@ const result=(id,batchId,action='approval',comment='')=>({illustrationId:id,batc
  await exec('reset role');
  await exec(fs.readFileSync('supabase/migrations/20261027010000_illustration_workflow.sql','utf8'));
  await exec(fs.readFileSync('supabase/migrations/20261209000400_email_approval_next_review.sql','utf8'));
+ await exec(fs.readFileSync('supabase/migrations/20261209000500_bulk_email_approval_next_review.sql','utf8'));
  await actor(3);
  await check('migration leaves existing accepted projects untouched',async()=>{assert.equal((await context()).project.illustration_workflow,false);assert.equal((await context()).items.length,0)});
  await actor(1);
@@ -79,6 +80,61 @@ const result=(id,batchId,action='approval',comment='')=>({illustrationId:id,batc
    await actor(1);
    await rejectWithinTransaction('select csworks_submit_illustration_review($1,$2::jsonb,$3)',
     [uid(11), JSON.stringify([result(ids[0], batches[0])]), uid(502)], '40001');
+  } finally {
+   await exec('rollback');
+   await actor(3);
+  }
+ });
+ await check('bulk email approval opens one notification for all selected proofs and rolls back incomplete submissions', async () => {
+  const project = uid(11);
+  const request = uid(505);
+  const items = ids.slice(0, 2).map((illustrationId, index) => {
+   const fileId = uid(506 + index);
+   return { illustrationId, fileId, batchId: batches[index], name: 'next.png',
+    path: `${project}/illustrations/${illustrationId}/${fileId}.png`, mime: 'image/png', size: 100 };
+  });
+  const sql = 'select csworks_advance_email_approved_illustrations($1,$2,$3::jsonb) r';
+  const args = [project, request, JSON.stringify(items)];
+  await exec('begin');
+  try {
+   await exec('reset role');
+   await q("insert into storage.objects(bucket_id,name) values('project-files',$1)", [items[0].path]);
+   await actor(3);
+   await exec('savepoint incomplete');
+   await reject(sql, args, '22023');
+   await exec('rollback to savepoint incomplete');
+   const unchanged = await context();
+   assert.ok(unchanged.items.every(item => item.versions.length === 1 && item.versions[0].review.state === 'open'));
+   await exec('reset role');
+   await q("insert into storage.objects(bucket_id,name) values('project-files',$1)", [items[1].path]);
+   await actor(1);
+   await exec('savepoint customer');
+   await reject(sql, args, '42501');
+   await exec('rollback to savepoint customer');
+   await actor(3);
+   const [{r}] = await q(sql,args);
+   assert.equal(r.operationId,request);
+   assert.equal(r.notificationType,'review_requested');
+   assert.equal((await q(sql,args))[0].r.replayed,true);
+   const updated = await context();
+   const changed = updated.items.slice(0, 2);
+   for (const [index, item] of changed.entries()) {
+    assert.equal(item.versions.length,2);
+    assert.equal(item.versions[0].review.state,'open');
+    assert.equal(item.versions[0].file_id,items[index].fileId);
+    assert.equal(item.versions[1].review.state,'approval');
+    assert.equal(item.versions[1].review.email_approval_next_file_id,items[index].fileId);
+   }
+   assert.equal(changed[0].versions[1].review.message_id,changed[1].versions[1].review.message_id);
+   assert.equal(updated.items[2].versions[0].review.id,batches[2]);
+   const [operation] = await q('select payload, created_at from project_illustration_operations where id=$1',[request]);
+   assert.deepEqual(operation.payload,ids.slice(0, 2));
+   const mailTargets = await q('select illustration_id from project_review_batches where project_id=$1 and created_at=(select created_at from project_illustration_operations where id=$2) and illustration_id=any($3::uuid[]) and state=$4',
+    [project,request,ids.slice(0, 2),'open']);
+   assert.deepEqual(mailTargets.map(row=>row.illustration_id).sort(),ids.slice(0, 2).sort());
+   await exec('savepoint replay_changed');
+   await reject(sql,[project,request,JSON.stringify(items.map(item=>({...item,name:'other.png'})))],'40001');
+   await exec('rollback to savepoint replay_changed');
   } finally {
    await exec('rollback');
    await actor(3);
