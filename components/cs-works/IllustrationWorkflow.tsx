@@ -8,6 +8,7 @@ import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 import type { ReviewFile } from '../../lib/cs-works/image-annotations';
 import ProjectFilePreview from './ProjectFilePreview';
 import { reviewEmailAttachmentType, reviewEmailMaxBytes, reviewEmailMaxFiles } from '../../lib/cs-works/review-email-attachments';
+import { advanceEmailApprovedReview } from '../../lib/cs-works/email-approved-review';
 import ProjectFileShare from './ProjectFileShare';
 const labels = { in_production: '制作中', customer_review: 'お客様確認中', revision: '修正対応中', approved: '承認済み' };
 const stateStyles = {
@@ -58,17 +59,30 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
   setBusy(action); setError(''); setNotice('');
   try { const p = await illustrationRequest<IllustrationProject>(project.id, { action }); onProject(p); await reload(); setNotice(action === 'prepare' ? '発注明細を制作一覧へ引き継ぎました。' : '制作を開始しました。'); } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
  }
- async function upload(i: Illustration) {
+ async function upload(i: Illustration, emailApprovedBatchId?: string) {
   const file = files[i.id]; if (!file || busy) return; setError(''); setNotice('');
   const ext = file.name.split('.').pop()?.toLowerCase(); const mime = file.type || (ext === 'png' ? 'image/png' : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'pdf' ? 'application/pdf' : '');
   if (!['image/png', 'image/jpeg', 'application/pdf'].includes(mime) || file.size < 1 || file.size > 52428800 || file.name.length > 255) { setError('PNG・JPEG・PDFの50MB以下のファイルを選択してください。'); return; }
+  if (emailApprovedBatchId && !window.confirm('現在の稿に対するメール承認を記録し、新しい稿のお客様確認を依頼しますか？')) return;
   let pending = pendingFiles.current[i.id];
   if (!pending || pending.file !== file) { const id = crypto.randomUUID(); pending = { file, requestId: id, path: `${project.id}/illustrations/${i.id}/${id}.${mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'pdf'}`, mime, uploaded: false }; pendingFiles.current[i.id] = pending; }
   setBusy(i.id); let attached = false;
   try {
    if (!pending.uploaded) { const { error } = await getSupabaseBrowserClient().storage.from('project-files').upload(pending.path, file, { contentType: mime, upsert: false }); if (error) throw Error('アップロードできませんでした。接続とファイルを確認してください。'); pending.uploaded = true; }
-   await illustrationRequest(project.id, { action: 'attach', illustrationId: i.id, requestId: pending.requestId, name: file.name, path: pending.path, mime, size: file.size });
-   attached = true; delete pendingFiles.current[i.id]; if (fileInputs.current[i.id]) fileInputs.current[i.id]!.value = ''; setFiles(x => ({ ...x, [i.id]: null })); await reload(); setNotice(`${i.number} ${i.name} の新しい稿を登録しました。確認依頼する対象を選択してください。`);
+   const result = emailApprovedBatchId
+    ? await advanceEmailApprovedReview<IllustrationResult>(project.id, emailApprovedBatchId, pending.requestId, file, pending.path, mime)
+    : null;
+   if (!result) await illustrationRequest(project.id, { action: 'attach', illustrationId: i.id, requestId: pending.requestId, name: file.name, path: pending.path, mime, size: file.size });
+   attached = true; delete pendingFiles.current[i.id]; if (fileInputs.current[i.id]) fileInputs.current[i.id]!.value = ''; setFiles(x => ({ ...x, [i.id]: null }));
+   if (result) {
+    onProject(result.project);
+    const sent = !result.replayed && await notifyIllustrationResult(project.id, result);
+    await reload();
+    setNotice('メール承認を記録し、新しい稿の確認依頼を登録しました。' + (sent ? 'お客様へメール通知しました。' : 'メールの送信状況を確認してください。'));
+   } else {
+    await reload();
+    setNotice(`${i.number} ${i.name} の新しい稿を登録しました。確認依頼する対象を選択してください。`);
+   }
   } catch (e) { setError(attached ? '稿の登録は完了しています。「最新の状態を取得」を押してください。' : (e as Error).message + (pending.uploaded ? ' ファイルの送信は完了しています。同じファイルのまま再試行できます。' : '')); } finally { setBusy(''); }
  }
  async function send(action: 'start' | 'submit', ids: string[]) {
@@ -117,20 +131,20 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
     </CheckboxRow>
    )}
    <div style={{ display: 'grid', gap: 22 }}>
-   {context.items.map(i => { const v = current(i); const canSelect = selectable(i); const canUpload = isAdmin && editableProject && ['in_production', 'revision'].includes(i.state); return <article key={i.id} style={{ minWidth: 0, padding: 'clamp(14px, 3vw, 22px)', border: `2px solid ${selected.includes(i.id) ? '#2563eb' : stateStyles[i.state].border}`, borderLeft: `6px solid ${stateStyles[i.state].border}`, borderRadius: 14, background: '#fff', boxShadow: '0 3px 10px rgba(15, 23, 42, .06)' }}>
+   {context.items.map(i => { const v = current(i); const canSelect = selectable(i); const emailBatchId = isAdmin && i.state === 'customer_review' && v?.review?.state === 'open' ? v.review.id : undefined; const canUpload = isAdmin && editableProject && ['in_production', 'revision'].includes(i.state); return <article key={i.id} style={{ minWidth: 0, padding: 'clamp(14px, 3vw, 22px)', border: `2px solid ${selected.includes(i.id) ? '#2563eb' : stateStyles[i.state].border}`, borderLeft: `6px solid ${stateStyles[i.state].border}`, borderRadius: 14, background: '#fff', boxShadow: '0 3px 10px rgba(15, 23, 42, .06)' }}>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', paddingBottom: 14, marginBottom: 14, borderBottom: '1px solid #dbe3ec' }}>
      {canSelect && <CheckboxRow accessibleLabel={`${i.number} ${i.name}を選択`} checked={selected.includes(i.id)} disabled={!!busy} onChange={e => setSelected(xs => e.target.checked ? [...xs, i.id] : xs.filter(id => id !== i.id))}>選択</CheckboxRow>}
      <strong style={{ overflowWrap: 'anywhere', fontSize: 18, color: '#0f172a' }}>{i.number} {i.name}</strong><span style={{ background: stateStyles[i.state].background, color: stateStyles[i.state].color, border: `1px solid ${stateStyles[i.state].border}`, fontWeight: 700, fontSize: 13, padding: '5px 10px', borderRadius: 999 }}>{labels[i.state]}</span>{v && <span>第{v.revision}稿</span>}
     </div>
     {v ? <FileActions key={v.file_id} file={v.file} url={urls[v.file.storage_path]} editable={customerEditor && !isAdmin && i.state === 'customer_review' && v.review?.state === 'open'} /> : <p>確認用ファイルはまだありません。</p>}
-    {canUpload && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}><input type="file" ref={node => { fileInputs.current[i.id] = node; }} aria-label={`${i.number} ${i.name}のファイル`} accept="image/png,image/jpeg,application/pdf" disabled={!!busy} onChange={e => setFiles(xs => ({ ...xs, [i.id]: e.target.files?.[0] || null }))} /><button type="button" disabled={!!busy || !files[i.id]} onClick={() => upload(i)}>{busy === i.id ? '処理中…' : '新しい稿をアップロード'}</button></div>}
+    {(canUpload || emailBatchId) && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}><input type="file" ref={node => { fileInputs.current[i.id] = node; }} aria-label={`${i.number} ${i.name}のファイル`} accept="image/png,image/jpeg,application/pdf" disabled={!!busy} onChange={e => setFiles(xs => ({ ...xs, [i.id]: e.target.files?.[0] || null }))} /><button type="button" disabled={!!busy || !files[i.id]} onClick={() => upload(i, emailBatchId)}>{busy === i.id ? '処理中…' : emailBatchId ? 'メール承認を記録して次の稿を提出' : '新しい稿をアップロード'}</button></div>}
     {canSelect && isAdmin && <button type="button" disabled={!!busy} onClick={() => send('start', [i.id])} style={{ marginTop: 12 }}>このイラストの確認を依頼</button>}
     {canSelect && !isAdmin && <fieldset disabled={!!busy} style={{ marginTop: 20, padding: 16, border: '2px solid #93b4fb', borderRadius: 12, minWidth: 0, background: '#f1f6ff' }}><legend style={{ padding: '0 6px', fontWeight: 800, color: '#173d9a' }}>このイラストの確認結果</legend>
      <label>結果 <select style={{ marginLeft: 8, padding: '8px 10px', maxWidth: '100%', border: '1px solid #94a3b8', borderRadius: 8, background: '#fff', color: '#0f172a', font: 'inherit' }} aria-label={`${i.number} ${i.name}の確認結果`} value={decisions[reviewKey(i)] || 'approval'} onChange={e => setDecisions(xs => ({ ...xs, [reviewKey(i)]: e.target.value as 'approval' | 'revision_request' }))}><option value="approval">承認する</option><option value="revision_request">修正を依頼する</option></select></label>
      <textarea aria-label={`${i.number} ${i.name}のコメント`} placeholder="修正依頼の場合はコメントを入力してください。赤入れは画像から下書き保存して送信します。" value={comments[reviewKey(i)] || ''} maxLength={2000} rows={3} onChange={e => setComments(xs => ({ ...xs, [reviewKey(i)]: e.target.value }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', margin: '12px 0', padding: 12, border: '1px solid #94a3b8', borderRadius: 8, background: '#fff', color: '#0f172a', font: 'inherit', lineHeight: 1.7 }} />
      <button type="button" style={{ background: '#1d4ed8', color: '#fff', border: 0, borderRadius: 10, padding: '12px 16px', fontWeight: 700, lineHeight: 1.6 }} onClick={() => send('submit', [i.id])}>このイラストの確認結果を送信</button>
     </fieldset>}
-    {i.versions.length > 0 && <details style={{ marginTop: 12 }}><summary>稿・修正指示の履歴</summary>{i.versions.map(old => <div key={old.id} style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}><strong>第{old.revision}稿</strong><span> ／ {old.review?.state === 'approval' ? '承認済み' : old.review?.state === 'revision_request' ? '修正依頼済み' : old.review?.state === 'open' ? '確認中' : '確認依頼前'}</span><FileActions file={old.file} /></div>)}</details>}
+    {i.versions.length > 0 && <details style={{ marginTop: 12 }}><summary>稿・修正指示の履歴</summary>{i.versions.map(old => <div key={old.id} style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}><strong>第{old.revision}稿</strong><span> ／ {old.review?.state === 'approval' ? (old.review.email_approval_next_file_id ? 'メール承認済み' : '承認済み') : old.review?.state === 'revision_request' ? '修正依頼済み' : old.review?.state === 'open' ? '確認中' : '確認依頼前'}</span><FileActions file={old.file} /></div>)}</details>}
    </article>; })}
    </div>
    {isAdmin && context.items.some(i => selectable(i)) && <CheckboxRow checked={includeExternalShare} disabled={!!busy} onChange={event => setIncludeExternalShare(event.target.checked)}

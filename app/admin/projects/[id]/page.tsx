@@ -16,6 +16,7 @@ import FormalQuoteEditor from '../../../../components/cs-works/FormalQuoteEditor
 import ProjectFilePreview from '../../../../components/cs-works/ProjectFilePreview';
 import ProjectFileShare from '../../../../components/cs-works/ProjectFileShare';
 import { annotationsEnabled } from '../../../../lib/cs-works/image-annotations';
+import { advanceEmailApprovedReview } from '../../../../lib/cs-works/email-approved-review';
 import { annotationRequest } from '../../../../lib/cs-works/image-annotations-client';
 import { useReviewContext, ReviewHistoryAnnotations, ReviewTargetPicker } from '../../../../components/cs-works/ProjectReviewAnnotations';
 
@@ -185,6 +186,8 @@ export default function AdminPage() {
   const [projectInvoices, setProjectInvoices] = useState<Record<string, ProjectInvoice | null>>({});
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const referenceInput = useRef<HTMLInputElement>(null);
+  const emailReviewUpload = useRef<{ file: File; batchId: string; id: string; path: string; uploaded: boolean } | null>(null);
+  const emailReviewInput = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File | null>>({});
   const [includeExternalShare, setIncludeExternalShare] = useState(false);
   const [reviewAttachmentFile, setReviewAttachmentFile] = useState<File | null>(null);
@@ -777,6 +780,65 @@ export default function AdminPage() {
     }
   }
 
+  async function submitAfterEmailApproval(project: ProjectWithData, batchId: string) {
+    const file = emailReviewInput.current?.files?.[0];
+    if (uploadingProjectId || changingStatusId) return;
+    if (!file) {
+      setError('次の確認用ファイルを選択してください。');
+      return;
+    }
+    if (file.size < 1 || file.size > 50 * 1024 * 1024 || file.name.length > 255) {
+      setError('ファイル名は255文字以内、容量は50MB以下にしてください。');
+      return;
+    }
+    if (!window.confirm('現在の確認対象すべてのメール承認を記録し、新しい稿のお客様確認を依頼しますか？')) return;
+
+    const supabase = getSupabaseBrowserClient();
+    let pending = emailReviewUpload.current;
+    if (pending?.file !== file || pending.batchId !== batchId) {
+      const id = crypto.randomUUID();
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_');
+      pending = { file, batchId, id, path: `${project.id}/${id}-${safeName}`, uploaded: false };
+      emailReviewUpload.current = pending;
+    }
+    setUploadingProjectId(project.id);
+    setChangingStatusId(project.id);
+    setError('');
+    setMessage('');
+    let committed = false;
+    try {
+      if (!pending.uploaded) {
+        const { error } = await supabase.storage.from('project-files').upload(pending.path, file, {
+          contentType: file.type || undefined,
+          upsert: false,
+        });
+        if (error) throw new Error('ファイルをアップロードできませんでした。');
+        pending.uploaded = true;
+      }
+      const result = await advanceEmailApprovedReview<{ project: Project; replayed?: boolean }>(
+        project.id, batchId, pending.id, file, pending.path, file.type,
+      );
+      committed = true;
+      emailReviewUpload.current = null;
+      if (emailReviewInput.current) emailReviewInput.current.value = '';
+      setProjects(items => items.map(item => item.id === project.id ? { ...item, ...result.project } : item));
+      setReviewTargetIds([]);
+      const sent = !result.replayed && await sendCsWorksNotification(supabase, 'review_requested', project.id).catch(() => false);
+      setMessage('メール承認を記録し、新しい稿の確認依頼を登録しました。'
+        + (sent ? 'お客様へメール通知しました。' : 'メールの送信状況を確認してください。'));
+      const [, { data: messages }] = await Promise.all([
+        reviewContext.reload(),
+        (supabase.from('project_messages' as any) as any).select('*').eq('project_id', project.id).order('created_at'),
+      ]);
+      if (messages) setProjectMessages(items => ({ ...items, [project.id]: messages as ProjectMessage[] }));
+    } catch (e) {
+      setError(committed ? '確認依頼は登録済みです。画面を再読み込みしてください。' : (e as Error).message);
+    } finally {
+      setUploadingProjectId(null);
+      setChangingStatusId(null);
+    }
+  }
+
   async function setReviewAttachmentPolicy(projectId: string, allowed: boolean) {
     setSavingReviewAttachmentPolicy(true);
     setError('');
@@ -918,6 +980,7 @@ export default function AdminPage() {
       ? relevantMessages[relevantMessages.length - 1]
       : null;
   const isLatestApproved = latestReviewResult?.message_type === 'approval';
+  const openReviewBatch = reviewContext.context?.batches.find(batch => batch.state === 'open');
 
   return (
     <main className="myPageShell">
@@ -1307,6 +1370,19 @@ export default function AdminPage() {
                       <ReviewTargetPicker files={reviewFiles} selected={reviewTargetIds} onChange={setReviewTargetIds} />
                       <button type="button" disabled={changingStatusId === project.id} onClick={() => changeProjectStatus(project, 'customer_review')}>確認対象を設定して確認依頼を再送</button>
                     </div>}
+                    {openReviewBatch && (
+                      <div className="uploadPanel">
+                        <strong>メールで承認を受けた場合</strong>
+                        <p>現在の確認対象すべてを承認済みにして、次の稿の確認を依頼します。</p>
+                        <div className="uploadControls">
+                          <input ref={emailReviewInput} type="file" aria-label="次の確認用ファイル" disabled={!!changingStatusId || !!uploadingProjectId} />
+                          <button type="button" className="primaryButton" disabled={!!changingStatusId || !!uploadingProjectId}
+                            onClick={() => submitAfterEmailApproval(project, openReviewBatch.id)}>
+                            メール承認を記録して次の稿を提出
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {!isLatestApproved ? (
                       <button
                         type="button"

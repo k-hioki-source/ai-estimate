@@ -28,6 +28,7 @@ const result=(id,batchId,action='approval',comment='')=>({illustrationId:id,batc
  a=await quoteAndOrder(11);await actor(3);await q("update projects set status='in_production' where id=$1",[uid(11)]);
  await exec('reset role');
  await exec(fs.readFileSync('supabase/migrations/20261027010000_illustration_workflow.sql','utf8'));
+ await exec(fs.readFileSync('supabase/migrations/20261209000400_email_approval_next_review.sql','utf8'));
  await actor(3);
  await check('migration leaves existing accepted projects untouched',async()=>{assert.equal((await context()).project.illustration_workflow,false);assert.equal((await context()).items.length,0)});
  await actor(1);
@@ -48,6 +49,41 @@ const result=(id,batchId,action='approval',comment='')=>({illustrationId:id,batc
  await check('current files can be requested together with independent batches',async()=>{const s=await start(ids);assert.equal(s.project.status,'customer_review');const c=await context();assert.equal(c.items.filter(x=>x.state==='customer_review').length,3);assert.equal(new Set(c.items.map(x=>x.versions[0].review_batch_id)).size,3)});
  let c=await context(),batches=c.items.map(x=>x.versions[0].review_batch_id);
  await check('start request replay does not add a second message or batch',async()=>{const replay=(await q('select csworks_start_illustration_review($1,$2::uuid[],$3) r',[uid(11),ids,uid(rid)]))[0].r;assert.equal(replay.replayed,true);assert.equal((await q('select * from project_review_batches where project_id=$1',[uid(11)])).length,3)});
+ await check('email approval atomically advances one illustration and preserves other open reviews', async () => {
+  await exec('begin');
+  const rejectWithinTransaction = async (sql, args, code) => {
+   await exec('savepoint rejection');
+   await reject(sql, args, code);
+   await exec('rollback to savepoint rejection');
+  };
+  try {
+   const file = uid(501);
+   const path = `${uid(11)}/illustrations/${ids[0]}/${file}.png`;
+   const sql = 'select csworks_advance_email_approved_review($1,$2,$3,$4,$5,$6,100) r';
+   const args = [uid(11), batches[0], file, 'next.png', path, 'image/png'];
+   await rejectWithinTransaction(sql, args, '22023');
+   assert.equal((await context()).items[0].versions[0].review.state, 'open');
+   await exec('reset role');
+   await q("insert into storage.objects(bucket_id,name) values('project-files',$1)", [path]);
+   await actor(1);
+   await rejectWithinTransaction(sql, args, '42501');
+   await actor(3);
+   const [{ r }] = await q(sql, args);
+   assert.equal(r.notificationType, 'review_requested');
+   assert.equal((await q(sql, args))[0].r.replayed, true);
+   const updated = await context();
+   assert.equal(updated.items[0].versions[0].review.state, 'open');
+   assert.equal(updated.items[0].versions[1].review.email_approval_next_file_id, file);
+   assert.equal(updated.items[0].versions[1].review.state, 'approval');
+   assert.equal(updated.items[1].versions[0].review.id, batches[1]);
+   await actor(1);
+   await rejectWithinTransaction('select csworks_submit_illustration_review($1,$2::jsonb,$3)',
+    [uid(11), JSON.stringify([result(ids[0], batches[0])]), uid(502)], '40001');
+  } finally {
+   await exec('rollback');
+   await actor(3);
+  }
+ });
  await check('upload is blocked while that illustration is under review',()=>assert.rejects(()=>upload(ids[0])));
  await actor(1);
  await check('legacy whole-project approval and revision cannot bypass individual results',async()=>{await reject('select approve_project($1)',[uid(11)],'42501');await reject('select request_project_revision($1)',[uid(11)],'42501')});
@@ -80,6 +116,25 @@ const result=(id,batchId,action='approval',comment='')=>({illustrationId:id,batc
  await check('cannot disable illustration workflow or jump backwards after approval',async()=>{await reject('update projects set illustration_workflow=false where id=$1',[uid(11)],'42501');await reject("update projects set status='in_production' where id=$1",[uid(11)],'42501')});
  await check('original delivery function still uses frozen order totals after all approvals',async()=>{await q("insert into project_files(project_id,uploaded_by,file_name,storage_path,file_type) values($1,$2,'final.zip','test/final.zip','delivery')",[uid(11),uid(3)]);await q('select deliver_project($1)',[uid(11)]);assert.equal((await q('select total_amount from project_deliveries where project_id=$1',[uid(11)]))[0].total_amount,19800)});
  await check('legacy non-item project still uses existing confirmation flow',async()=>{await q("insert into project_files(id,project_id,uploaded_by,file_name,storage_path,file_type,mime_type) values($1,$2,$3,'legacy.png','test/legacy.png','review','image/png')",[uid(300),uid(13),uid(3)]);await q('select csworks_start_review($1,$2::uuid[])',[uid(13),[uid(300)]]);await actor(1);await q('select csworks_submit_review($1,(select id from project_review_batches where project_id=$1),$2,$3,$4)',[uid(13),uid(++rid),'approval','']);assert.equal((await q('select status from projects where id=$1',[uid(13)]))[0].status,'approved')});
+ await actor(3);
+ await check('legacy email approval opens a round with only the newly submitted file', async () => {
+  const project = uid(13);
+  await q("update projects set status='in_production' where id=$1", [project]);
+  const [{ r: previous }] = await q('select csworks_start_review($1,$2::uuid[]) r', [project, [uid(300)]]);
+  const file = uid(503);
+  const path = `${project}/${file}-next.pdf`;
+  await exec('reset role');
+  await q("insert into storage.objects(bucket_id,name) values('project-files',$1)", [path]);
+  await actor(3);
+  const sql = 'select csworks_advance_email_approved_review($1,$2,$3,$4,$5,$6,100) r';
+  const args = [project,previous.batchId,file,'next.pdf',path,'application/pdf'];
+  const [{ r: next }] = await q(sql,args);
+  assert.equal(next.project.status, 'customer_review');
+  assert.deepEqual(await q('select file_id from project_review_batch_files where batch_id=$1',[next.batchId]), [{file_id:file}]);
+  assert.equal((await q(sql,args))[0].r.replayed,true);
+  const [old] = await q('select state from project_review_batches where id=$1',[previous.batchId]);
+  assert.equal(old.state,'approval');
+ });
  await check('helper and direct table writes denied to authenticated',async()=>{await reject('select csworks_materialize_illustrations($1)',[uid(11)],'42501');await reject("update project_illustrations set state='approved' where project_id=$1",[uid(11)],'42501')});
  await check('anonymous new RPCs denied',async()=>{await exec('reset role;set role anon');await reject('select csworks_get_illustrations($1)',[uid(11)],'42501')});
  console.log(n+' illustration DB checks passed (synthetic local fixture).');await db.close();
