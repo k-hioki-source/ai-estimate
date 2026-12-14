@@ -33,6 +33,7 @@ function FileActions({ file, editable = false, url: initial }: { file: ReviewFil
 export default function IllustrationWorkflow({ project, isAdmin = false, customerEditor = false, reviewEmailAttachmentsAllowed = false, onProject }: { project: IllustrationProject; isAdmin?: boolean; customerEditor?: boolean; reviewEmailAttachmentsAllowed?: boolean; onProject: (p: any) => void }) {
  const [context, setContext] = useState<IllustrationContext | null>(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
  const [selected, setSelected] = useState<string[]>([]), [decisions, setDecisions] = useState<Record<string, 'approval' | 'revision_request'>>({}), [comments, setComments] = useState<Record<string, string>>({});
+ const [finalBatches, setFinalBatches] = useState<string[]>([]);
  const [emailSelected, setEmailSelected] = useState<string[]>([]);
  const [includeExternalShare, setIncludeExternalShare] = useState(false);
  const [includeReviewAttachments, setIncludeReviewAttachments] = useState(false);
@@ -42,12 +43,12 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
  const pendingFiles = useRef<Record<string, { file: File; requestId: string; path: string; mime: string; uploaded: boolean }>>({});
  const request = useRef<{ signature: string; id: string } | null>(null);
  const reload = useCallback(async () => {
-  const c = await illustrationRequest<IllustrationContext>(project.id); setContext(c); setSelected([]); setEmailSelected([]);
+  const c = await illustrationRequest<IllustrationContext>(project.id); setContext(c); setSelected([]); setEmailSelected([]); setFinalBatches([]);
   const paths = c.items.flatMap(i => { const v = current(i); return v ? [v.file.storage_path] : []; });
   if (paths.length) { const r = await getSupabaseBrowserClient().storage.from('project-files').createSignedUrls(paths, 3600); if (!r.error && r.data) setUrls(Object.fromEntries(r.data.filter(x => x.signedUrl).map(x => [x.path!, x.signedUrl!]))); }
   return c;
  }, [project.id]);
- useEffect(() => { setContext(null); setError(''); setSelected([]); setEmailSelected([]); setComments({}); setDecisions({}); setUrls({}); setFiles({}); pendingFiles.current = {}; request.current = null;
+ useEffect(() => { setContext(null); setError(''); setSelected([]); setEmailSelected([]); setFinalBatches([]); setComments({}); setDecisions({}); setUrls({}); setFiles({}); pendingFiles.current = {}; request.current = null;
   if (!illustrationsEnabled) return;
   let active = true;
   illustrationRequest<IllustrationContext>(project.id).then(c => { if (active) setContext(c); }).catch(e => { if (active) setError(e.message); });
@@ -187,6 +188,42 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
    setNotice((action === 'start' ? '確認依頼を送信しました。' : '確認結果を保存しました。') + (sent ? '' : 'メール通知のみ失敗しました。'));
   } catch (e) { setError(committed ? '送信内容は保存済みです。「最新の状態を取得」を押してください。' : (e as Error).message); } finally { setBusy(''); }
  }
+ async function finalizeEmailApproval() {
+  if (!isAdmin || busy || !context || context.project.status !== 'customer_review') return;
+  const targets = context.items.filter(i => finalBatches.includes(emailBatch(i)?.id || ''));
+  if (!targets.length || targets.length > 200 || targets.length !== finalBatches.length) return;
+  const summary = targets.map(i => i.number + ' ' + i.name + ' 第' + current(i)?.revision + '稿');
+  if (!window.confirm([
+   'お客様のメールで最終OKを確認した ' + targets.length + '点を代理承認しますか？',
+   ...summary.slice(0, 15), ...(targets.length > 15 ? ['ほか' + (targets.length - 15) + '点'] : []),
+   '承認後はこの稿を変更できません。お客様にも見える履歴に記録されます。',
+   'この操作でメール送信や納品は行いません。'
+  ].join('\n'))) return;
+  setBusy('final-email-approval'); setError(''); setNotice('');
+  let recorded = false;
+  try {
+   const { data, error: failure } = await (getSupabaseBrowserClient().rpc as any)(
+    'csworks_admin_finalize_email_approval', { p_project_id: project.id, p_batch_ids: finalBatches }
+   );
+   if (failure) {
+    setError(failure.message?.includes('Annotation draft')
+     ? '未送信の赤入れがあるため、選択分の承認を中止しました。お客様に内容をご確認ください。'
+     : '代理承認の結果を確認できません。「最新の状態を取得」で対象の稿と承認状況をご確認ください。');
+    return;
+   }
+   recorded = true;
+   setFinalBatches([]);
+   onProject({ id: data.id, status: data.status });
+   await reload();
+   setNotice(data.count + '点のメール承認を記録しました。' + (data.status === 'approved'
+    ? '全点承認済みです。06 最終納品でファイルを登録できます。納品確定時にはお客様にメールが送られます。'
+    : '残りのイラストの制作・確認を続けてください。'));
+  } catch {
+   setError(recorded ? '承認は記録済みです。画面を再読み込みしてください。' : '処理結果を確認できません。画面を再読み込みしてください。');
+  } finally { setBusy(''); }
+ }
+ const waiting = isAdmin && context?.project.status === 'customer_review'
+  ? context.items.filter(i => emailBatch(i)) : [];
  const editableProject = context && ['in_production', 'revision', 'customer_review'].includes(context.project.status);
  const selectable = (i: Illustration) => isAdmin ? !!editableProject && ['in_production', 'revision'].includes(i.state) && !!current(i) && !current(i)?.review_batch_id : customerEditor && i.state === 'customer_review' && current(i)?.review?.state === 'open';
  return <section aria-label="イラスト別の制作・確認" style={{ marginTop: 20, padding: 'clamp(12px, 3vw, 24px)', border: '2px solid #93b4fb', borderRadius: 18, background: '#f1f6ff', boxShadow: '0 4px 18px rgba(30, 64, 175, .08)' }}>
@@ -200,6 +237,30 @@ export default function IllustrationWorkflow({ project, isAdmin = false, custome
    <div aria-label="制作状況の集計" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 10, marginBottom: 22 }}>
     {[{ label: '全イラスト', count: context.items.length, color: '#1e40af', background: '#e0ebff', border: '#93b4fb' }, ...(['approved', 'customer_review', 'revision', 'in_production'] as const).map(state => ({ label: labels[state], count: context.items.filter(i => i.state === state).length, ...stateStyles[state] }))].map(stat => <div key={stat.label} style={{ padding: '12px 14px', border: `1px solid ${stat.border}`, borderRadius: 12, background: stat.background, color: stat.color }}><span style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>{stat.label}</span><strong style={{ display: 'block', marginTop: 4, fontSize: 26, lineHeight: 1.3 }}>{stat.count}<span style={{ fontSize: 14, marginLeft: 4 }}>点</span></strong></div>)}
    </div>
+   {waiting.length > 0 && <details style={{ background: '#fff', padding: 16, border: '1px solid #477761', borderRadius: 10, marginBottom: 20 }}>
+    <summary style={{ cursor: 'pointer', color: '#135537', fontWeight: 700 }}>メールで最終OKを受領した場合の代理承認（確認中 {waiting.length}点）</summary>
+    <p>お客様から最終OKをいただいた稿だけを選択してください。次の稿を提出する場合は、下の各イラストから操作してください。</p>
+    <fieldset disabled={!!busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
+     <legend>最終承認するイラスト</legend>
+     <button type="button" disabled={waiting.length > 200} onClick={() => setFinalBatches(waiting.map(i => emailBatch(i)!.id))}>確認中の全{waiting.length}点を選択</button>{' '}
+     <button type="button" onClick={() => setFinalBatches([])}>選択解除</button>
+     <div style={{ maxHeight: 320, overflowY: 'auto', marginBlock: 12 }}>
+      {waiting.map(i => {
+       const bid = emailBatch(i)!.id;
+       return <label key={bid} style={{ display: 'block', padding: '8px 4px', borderBottom: '1px solid #e2e8f0', overflowWrap: 'anywhere' }}>
+        <input type="checkbox" checked={finalBatches.includes(bid)} onChange={e => setFinalBatches(e.target.checked ? [...finalBatches, bid] : finalBatches.filter(id => id !== bid))} />
+        {' '}{i.number} {i.name} ／ 第{current(i)?.revision}稿 ／ {current(i)?.file.file_name}
+       </label>;
+      })}
+     </div>
+     <p>履歴に管理者の代理承認として記録します。メール送信はありません。別途「06 最終納品」を確定するとお客様に通知されます。</p>
+     <button type="button" disabled={!finalBatches.length || finalBatches.length > 200} onClick={finalizeEmailApproval}
+      style={{ padding: '12px 16px', background: finalBatches.length ? '#176144' : '#586779', color: 'white', borderRadius: 8 }}>
+      選択した{finalBatches.length}点を代理承認する
+     </button>
+    </fieldset>
+   </details>}
+   {isAdmin && (error || notice) && <p role={error ? 'alert' : 'status'} style={{ color: error ? '#b91c1c' : '#14532d' }}>{error || notice}</p>}
    {isAdmin && context.project.status === 'ordered' && <button type="button" disabled={!!busy} onClick={() => setup('begin')}>制作開始</button>}
    {isAdmin && reviewEmailAttachmentsAllowed && context.items.some(i => selectable(i)) && (
     <CheckboxRow checked={includeReviewAttachments} disabled={!!busy}
