@@ -9,11 +9,13 @@ export default function Pilot(){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('接続を確認すると、専用下書きの本文を読み込みます。');
   const [fresh,setFresh]=useState(false);
+  const [pending,ask]=useState<'save'|'restore'>();
   async function run(action:'read'|'save'|'restore'){
     if(busy)return;
     const write=action!=='read';
     const target=action==='save'?body:draft?.previous;
-    if(write && (!draft || !fresh || !target || !confirm(action==='save'?'更新前の本文を保存して下書きを変更しますか？ 前回の復元用データは上書きされます。':'入力中の案を破棄して下の復元用本文に戻しますか？')))return;
+    if(write && (!draft || !fresh || !target || pending!==action))return;
+    ask(undefined);
     if(!write && draft && draft.body!==body && !confirm('未保存の入力を破棄しますか？'))return;
     setBusy(true);setFresh(false);setMessage('確認しています…');
     try{
@@ -54,10 +56,16 @@ export default function Pilot(){
     <p role="status">{message}</p>
     {draft&&<>
       <h2>読み込み時の本文　#{draft.id}</h2><pre>{draft.body}</pre>
-      <label>変更案（文字のみ）<textarea rows={6} disabled={busy} value={body} onChange={e=>setBody(e.target.value)}/></label>
-      <button disabled={busy||!fresh||!body.trim()||body===draft.body} onClick={()=>run('save')}>変更前を保存して下書き更新</button>
+      <label>変更案（文字のみ）<textarea rows={6} disabled={busy||!!pending} value={body} onChange={e=>setBody(e.target.value)}/></label>
+      <button disabled={busy||!fresh||!body.trim()||body===draft.body} onClick={()=>ask('save')}>変更前を保存して下書き更新</button>
       {draft.previous!==null&&<><h2>復元用の本文</h2><pre>{draft.previous}</pre>
-        <button disabled={busy||!fresh} onClick={()=>run('restore')}>この本文に戻す</button></>}
+        <button disabled={busy||!fresh} onClick={()=>ask('restore')}>この本文に戻す</button></>}
+      {pending&&<section role="alert" style={{padding:16,border:'2px solid #146676',marginTop:12}}>
+        <strong>{pending==='save'?'更新前の本文を保存し、前回の復元データを上書きします。':'未保存の案を破棄して復元します。'}</strong>
+        <pre>{pending==='save'?body:draft.previous}</pre>
+        <button onClick={()=>ask(undefined)}>キャンセル</button>{' '}
+        <button disabled={busy} onClick={()=>run(pending)}>{pending==='save'?'下書き更新を確定':'復元を確定'}</button>
+      </section>}
     </>}
   </main>
 }
