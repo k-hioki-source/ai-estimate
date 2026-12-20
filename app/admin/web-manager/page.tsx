@@ -66,6 +66,7 @@ export default function WebManager(){
       <button disabled={original===draft||!draft.trim()} onClick={download}>変更案を保存（JSON）</button> <button onClick={()=>{if(discard())D(original)}}>原文に戻す</button></>:<p>本文を抽出できませんでした。</p>}
     </>:<>
       <a href="/admin">← 案件管理</a><h1>CS Works　サイト管理</h1>
+      <p><a href="/admin/web-manager/pilot">WordPressの下書き接続テスト →</a></p>
       <small>公開データの閲覧・変更案の作成専用 ｜ WordPressへの書き込みなし</small>
       <form onSubmit={e=>{e.preventDefault();submit(search.trim());reload(n=>n+1)}}>
         <select aria-label="サイト" value={site} onChange={e=>S(e.target.value)}><option value="cs">クリエイトサポート</option><option value="trace">写真トレース</option></select>
